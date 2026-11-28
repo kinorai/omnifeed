@@ -21,6 +21,7 @@ Generated from the Go source by [gomarkdoc](https://github.com/princjef/gomarkdo
 - [internal/engine/reddit/redisstate](internal/engine/reddit/redisstate.md)
 - [internal/engine/stackexchange](internal/engine/stackexchange.md)
 - [internal/engine/twitter](internal/engine/twitter.md)
+- [internal/engine/youtube](internal/engine/youtube.md)
 - [internal/fetchcache](internal/fetchcache.md)
 - [internal/httpx](internal/httpx.md)
 - [internal/httpx/redislimit](internal/httpx/redislimit.md)
