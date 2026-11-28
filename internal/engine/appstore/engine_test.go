@@ -21,6 +21,8 @@ func TestParseTarget(t *testing.T) {
 		{"https://apps.apple.com/us/app/signal-private-messenger/id874139669", "us", "874139669", true},
 		{"https://apps.apple.com/fr/app/id874139669?l=en", "fr", "874139669", true},
 		{"https://apps.apple.com/app/signal/id874139669/", "us", "874139669", true},
+		{"https://itunes.apple.com/us/app/signal-private-messenger/id874139669?mt=8", "us", "874139669", true},
+		{"https://evil-apps.apple.com.example/us/app/x/id1", "", "", false},
 		{"https://APPS.apple.com/US/app/Signal/ID874139669", "us", "874139669", true},
 		{"https://apps.apple.com/us/developer/signal-messenger-llc/id874139668", "", "", false},
 		{"https://apps.apple.com/us/charts/iphone", "", "", false},
@@ -127,10 +129,16 @@ func TestCrawlUnknownAppIsFinal(t *testing.T) {
 		_, _ = w.Write([]byte(`{"resultCount":0,"results":[]}`))
 	}))
 	t.Cleanup(srv.Close)
-	_, err := New(Config{Client: httpx.New(nil), APIBase: srv.URL}).Crawl(context.Background(), "https://apps.apple.com/us/app/id1", domain.EngineOptions{})
+	e := New(Config{Client: httpx.New(nil), APIBase: srv.URL})
+	_, err := e.Crawl(context.Background(), "https://apps.apple.com/us/app/id1", domain.EngineOptions{})
 	var fe *domain.FetchError
 	if !errors.As(err, &fe) || fe.Kind != domain.KindNotFound || !domain.IsNoFallback(err) {
 		t.Fatalf("err = %v, want a final not_found", err)
+	}
+	// A link with no store was looked up in the default store only: not final.
+	_, err = e.Crawl(context.Background(), "https://apps.apple.com/app/id1", domain.EngineOptions{})
+	if !errors.As(err, &fe) || fe.Kind != domain.KindNotFound || domain.IsNoFallback(err) {
+		t.Fatalf("err = %v, want a not_found the fallback may retry", err)
 	}
 }
 

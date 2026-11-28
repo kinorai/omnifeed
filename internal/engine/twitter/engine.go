@@ -237,8 +237,10 @@ func (e *Engine) crawlPost(ctx context.Context, rawURL, id string, opts domain.E
 // fetchBundle tries the cache, then each API source in order. noCache (the
 // caller's no_cache) skips the cache read; the fresh bundle still refreshes it.
 func (e *Engine) fetchBundle(ctx context.Context, id string, noCache bool) (bundle, error) {
-	if b, ok := e.cache.get(id); ok && !noCache {
-		return b, nil
+	if !noCache {
+		if b, ok := e.cache.get(id); ok {
+			return b, nil
+		}
 	}
 	chain := &chainError{}
 	for _, src := range []struct {

@@ -31,8 +31,8 @@ const (
 	defaultCountry = "us"
 )
 
-// hostMatcher matches apps.apple.com and its subdomains.
-var hostMatcher = httpx.HostMatcher("apps.apple.com")
+// hostMatcher matches apps.apple.com and the legacy itunes.apple.com app links.
+var hostMatcher = regexp.MustCompile(`(?i)^(?:apps|itunes)\.apple\.com$`)
 
 // appPath matches /{country}/app/{slug}/id{N}, with the country and the slug
 // both optional, as Apple's own links write them.
@@ -86,10 +86,12 @@ func (*Engine) Matches(rawURL string) bool {
 	return ok
 }
 
-// target is the resolved fetch plan for an app page.
+// target is the resolved fetch plan for an app page. explicit is false when
+// the URL named no store and the country is the default.
 type target struct {
-	country string
-	id      string
+	country  string
+	id       string
+	explicit bool
 }
 
 func parseTarget(rawURL string) (target, bool) {
@@ -101,11 +103,10 @@ func parseTarget(rawURL string) (target, bool) {
 	if m == nil {
 		return target{}, false
 	}
-	country := m[1]
-	if country == "" {
-		country = defaultCountry
+	if m[1] == "" {
+		return target{country: defaultCountry, id: m[2]}, true
 	}
-	return target{country: country, id: m[2]}, true
+	return target{country: m[1], id: m[2], explicit: true}, true
 }
 
 // Crawl renders the app behind rawURL: the listing, then its latest reviews. A
@@ -125,7 +126,7 @@ func (e *Engine) Crawl(ctx context.Context, rawURL string, _ domain.EngineOption
 		defer release()
 	}
 
-	q := url.Values{"id": {t.id}, "country": {t.country}, "entity": {"software"}}
+	q := url.Values{"id": {t.id}, "country": {t.country}}
 	raw, err := e.get(ctx, e.apiBase+"/lookup?"+q.Encode())
 	if err != nil {
 		return domain.Document{}, fmt.Errorf("fetch app: %w", err)
@@ -135,10 +136,16 @@ func (e *Engine) Crawl(ctx context.Context, rawURL string, _ domain.EngineOption
 		return domain.Document{}, &domain.FetchError{Kind: domain.KindBadResponse, Err: fmt.Errorf("parse app: %w", err)}
 	}
 	if len(lookup.Results) == 0 {
-		// Apple's page for an unknown id is a store front, not the app: rendering
-		// it would read as a success.
-		return domain.Document{}, domain.NoFallback(&domain.FetchError{Kind: domain.KindNotFound,
-			Err: fmt.Errorf("no app %s in the %s store", t.id, strings.ToUpper(t.country))})
+		missing := &domain.FetchError{Kind: domain.KindNotFound,
+			Err: fmt.Errorf("no app %s in the %s store", t.id, strings.ToUpper(t.country))}
+		if !t.explicit {
+			// A link with no store was looked up in the default one; the app may
+			// still exist elsewhere, so the page itself gets its chance.
+			return domain.Document{}, missing
+		}
+		// Apple's page for an id missing from the named store is a store front,
+		// not the app: rendering it would read as a success.
+		return domain.Document{}, domain.NoFallback(missing)
 	}
 	app := lookup.Results[0]
 
@@ -196,7 +203,7 @@ func (e *Engine) get(ctx context.Context, apiURL string) ([]byte, error) {
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 10<<20)) // 10MB cap
 	if err != nil {
-		return nil, err
+		return nil, httpx.ClassifyClientError(err, domain.KindUpstreamError)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, &domain.FetchError{
@@ -263,7 +270,8 @@ func render(a app, reviews []review, country string, reviewsFailed bool) string 
 		fmt.Fprintf(&b, "\n## Reviews (latest %d in the %s store)\n", len(reviews), strings.ToUpper(country))
 		for _, r := range reviews {
 			stars, _ := strconv.Atoi(r.Stars)
-			fmt.Fprintf(&b, "\n- %s **%s** by %s", strings.Repeat("★", stars)+strings.Repeat("☆", max(5-stars, 0)), r.Title, r.Author)
+			stars = min(max(stars, 0), 5)
+			fmt.Fprintf(&b, "\n- %s **%s** by %s", strings.Repeat("★", stars)+strings.Repeat("☆", 5-stars), r.Title, r.Author)
 			if d := dateOnly(r.Date, "", ""); d != "" {
 				fmt.Fprintf(&b, " · %s", d)
 			}
