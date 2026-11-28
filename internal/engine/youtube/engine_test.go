@@ -135,6 +135,16 @@ func TestCrawlWithoutTranscript(t *testing.T) {
 	}
 }
 
+// A transient transcript failure is an error, not a details-only page the
+// response cache would keep for its whole TTL.
+func TestCrawlTransientTranscriptFailure(t *testing.T) {
+	_, err := newEngine(&fakeSource{vid: talk(), trErr: yt.ErrRateLimited}, Config{}).Crawl(context.Background(), watch, domain.EngineOptions{})
+	var fe *domain.FetchError
+	if !errors.As(err, &fe) || fe.Kind != domain.KindHTTP429 {
+		t.Fatalf("err = %v, want http_429", err)
+	}
+}
+
 // Every video failure is final and typed: the browser path would render the
 // watch page as player menus that read as a success.
 func TestCrawlVideoErrors(t *testing.T) {
@@ -144,6 +154,8 @@ func TestCrawlVideoErrors(t *testing.T) {
 	}{
 		{yt.ErrVideoPrivate, domain.KindNotFound},
 		{&yt.ErrPlayabiltyStatus{Status: "ERROR", Reason: "This video is unavailable"}, domain.KindNotFound},
+		{&yt.ErrPlayabiltyStatus{Status: "UNPLAYABLE", Reason: "Join this channel"}, domain.KindUpstreamError},
+		{&yt.ErrPlayabiltyStatus{Status: "LOGIN_REQUIRED", Reason: "Sign in"}, domain.KindBotBlock},
 		{yt.ErrRateLimited, domain.KindHTTP429},
 		{yt.ErrBotCheck, domain.KindBotBlock},
 		{errors.New("unexpected player response"), domain.KindUpstreamError},

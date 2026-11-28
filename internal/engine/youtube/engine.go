@@ -46,15 +46,17 @@ type source interface {
 	transcript(ctx context.Context, v *yt.Video, lang string) (yt.VideoTranscript, error)
 }
 
-// library adapts kkdai/youtube's Client to source.
-type library struct{ c *yt.Client }
+// library adapts kkdai/youtube's Client to source. A yt.Client writes its
+// consent cookie and visitor id into its own fields without a lock, so each call
+// gets its own client: one shared across concurrent crawls is a data race.
+type library struct{ http *http.Client }
 
 func (l library) video(ctx context.Context, id string) (*yt.Video, error) {
-	return l.c.GetVideoContext(ctx, id)
+	return (&yt.Client{HTTPClient: l.http}).GetVideoContext(ctx, id)
 }
 
 func (l library) transcript(ctx context.Context, v *yt.Video, lang string) (yt.VideoTranscript, error) {
-	return l.c.GetTranscriptCtx(ctx, v, lang)
+	return (&yt.Client{HTTPClient: l.http}).GetTranscriptCtx(ctx, v, lang)
 }
 
 // Engine implements domain.Engine for YouTube video URLs.
@@ -75,7 +77,7 @@ type Config struct {
 
 // New returns a YouTube Engine configured per cfg.
 func New(cfg Config) *Engine {
-	return newEngine(library{c: &yt.Client{HTTPClient: cfg.HTTP}}, cfg)
+	return newEngine(library{http: cfg.HTTP}, cfg)
 }
 
 func newEngine(src source, cfg Config) *Engine {
@@ -152,6 +154,11 @@ func (e *Engine) Crawl(ctx context.Context, rawURL string, _ domain.EngineOption
 	if lang == "" {
 		trNote = "This video has no captions, so no transcript."
 	} else if tr, err = e.src.transcript(ctx, v, lang); err != nil {
+		if transient(ctx, err) {
+			// A page without its transcript would sit in the response cache for
+			// its whole TTL; an error lets the next read try again.
+			return domain.Document{}, domain.NoFallback(classify(ctx, err))
+		}
 		if !errors.Is(err, yt.ErrTranscriptDisabled) {
 			e.logger.WarnContext(ctx, "youtube transcript failed, details served without it", "id", id, "err", err)
 			meta["transcript_error"] = err.Error()
@@ -180,17 +187,26 @@ func transcriptLanguage(tracks []yt.CaptionTrack) (lang string, auto bool) {
 	return "", false
 }
 
+// transient reports whether a transcript failure is worth retrying later: a
+// rate limit, a bot check or the crawl budget running out.
+func transient(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, yt.ErrRateLimited) || errors.Is(err, yt.ErrBotCheck)
+}
+
 // classify maps a library error onto the failure taxonomy.
 func classify(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return httpx.ClassifyClientError(ctx.Err(), domain.KindTimeout)
 	}
 	var ps *yt.ErrPlayabiltyStatus
-	var psv yt.ErrPlayabiltyStatus
 	switch {
-	case errors.Is(err, yt.ErrVideoPrivate), errors.As(err, &ps), errors.As(err, &psv):
-		// Removed, private or otherwise unplayable: the video is not there.
+	case errors.Is(err, yt.ErrVideoPrivate), errors.As(err, &ps) && ps.Status == "ERROR":
+		// Private, or removed ("This video is unavailable"): the video is not
+		// there. Other statuses (UNPLAYABLE for members-only or region-blocked,
+		// LIVE_STREAM_OFFLINE for a premiere) are videos we cannot read.
 		return &domain.FetchError{Kind: domain.KindNotFound, Err: err}
+	case errors.As(err, &ps) && ps.Status == "LOGIN_REQUIRED":
+		return &domain.FetchError{Kind: domain.KindBotBlock, Err: err}
 	case errors.Is(err, yt.ErrRateLimited):
 		return &domain.FetchError{Kind: domain.KindHTTP429, Err: err}
 	case errors.Is(err, yt.ErrBotCheck), errors.Is(err, yt.ErrLoginRequired):
