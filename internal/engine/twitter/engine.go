@@ -190,7 +190,7 @@ func (e *Engine) Crawl(ctx context.Context, rawURL string, opts domain.EngineOpt
 
 // crawlPost fetches post id through the source chain and renders it.
 func (e *Engine) crawlPost(ctx context.Context, rawURL, id string, opts domain.EngineOptions) (domain.Document, error) {
-	b, err := e.fetchBundle(ctx, id)
+	b, err := e.fetchBundle(ctx, id, opts.NoCache)
 	if err == nil {
 		return e.document(b, rawURL, opts)
 	}
@@ -234,9 +234,10 @@ func (e *Engine) crawlPost(ctx context.Context, rawURL, id string, opts domain.E
 	return doc, nil
 }
 
-// fetchBundle tries the cache, then each API source in order.
-func (e *Engine) fetchBundle(ctx context.Context, id string) (bundle, error) {
-	if b, ok := e.cache.get(id); ok {
+// fetchBundle tries the cache, then each API source in order. noCache (the
+// caller's no_cache) skips the cache read; the fresh bundle still refreshes it.
+func (e *Engine) fetchBundle(ctx context.Context, id string, noCache bool) (bundle, error) {
+	if b, ok := e.cache.get(id); ok && !noCache {
 		return b, nil
 	}
 	chain := &chainError{}

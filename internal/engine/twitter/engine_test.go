@@ -760,6 +760,22 @@ func TestCacheServesRepeatReads(t *testing.T) {
 	}
 }
 
+// no_cache skips the engine's own post cache too, not only the response cache in
+// front of the registry: a caller asking for fresh content gets an upstream read.
+func TestNoCacheSkipsPostCache(t *testing.T) {
+	const id = "2103890594137309425"
+	up, srv := newUpstream(t, map[string]route{"/2/conversation/" + id: ok(fixture(t, "fx_conversation_replies.json"))})
+	e := newEngine(srv, nil)
+	for _, noCache := range []bool{false, true, false} {
+		if _, err := e.Crawl(context.Background(), "https://x.com/i/status/"+id, domain.EngineOptions{NoCache: noCache}); err != nil {
+			t.Fatalf("Crawl: %v", err)
+		}
+	}
+	if n := len(up.calls()); n != 2 {
+		t.Errorf("upstream called %d times, want 2 (first read, then the no_cache read; the third is cached)", n)
+	}
+}
+
 func TestCacheExpires(t *testing.T) {
 	c := newTTLCache(cacheTTL, 2)
 	now := c.now()

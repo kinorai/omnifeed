@@ -89,7 +89,7 @@ func (e *Engine) crawlTimeline(ctx context.Context, rawURL string, t target, opt
 	if err != nil {
 		return domain.Document{}, domain.NoFallback(err)
 	}
-	posts, failed, firstErr := e.hydrate(ctx, items)
+	posts, failed, firstErr := e.hydrate(ctx, items, opts.NoCache)
 	if ctx.Err() != nil {
 		return domain.Document{}, httpx.ClassifyClientError(ctx.Err(), domain.KindUpstreamError)
 	}
@@ -186,7 +186,7 @@ type timelinePost struct {
 // any other reason (a rate limit, an outage) keeps what the item has (text,
 // author, date) without counts; failed counts those, firstErr is the first
 // one's error.
-func (e *Engine) hydrate(ctx context.Context, items []rsshubItem) (posts []timelinePost, failed int, firstErr error) {
+func (e *Engine) hydrate(ctx context.Context, items []rsshubItem, noCache bool) (posts []timelinePost, failed int, firstErr error) {
 	seen := map[string]bool{}
 	for _, it := range items {
 		p, ok := itemPost(it)
@@ -205,7 +205,7 @@ func (e *Engine) hydrate(ctx context.Context, items []rsshubItem) (posts []timel
 		wg.Go(func() {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			b, err := e.fetchBundle(ctx, posts[i].ID)
+			b, err := e.fetchBundle(ctx, posts[i].ID, noCache)
 			if c, ok := errors.AsType[*chainError](err); ok && c.notFound() {
 				gone[i] = true
 				return
