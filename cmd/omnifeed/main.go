@@ -32,6 +32,7 @@ import (
 	"github.com/kinorai/omnifeed/internal/engine/reddit/redisstate"
 	"github.com/kinorai/omnifeed/internal/engine/stackexchange"
 	"github.com/kinorai/omnifeed/internal/engine/twitter"
+	"github.com/kinorai/omnifeed/internal/engine/youtube"
 	"github.com/kinorai/omnifeed/internal/fetchcache"
 	"github.com/kinorai/omnifeed/internal/httpx"
 	"github.com/kinorai/omnifeed/internal/httpx/redislimit"
@@ -327,6 +328,16 @@ func run(cfg config.Config, logger *slog.Logger) error {
 		Logger:  logger,
 	})
 
+	// YouTube watch pages render in the browser path as player menus with no
+	// transcript; the kkdai/youtube library reads the video's details and
+	// captions from YouTube's own player and caption endpoints. Needs outbound
+	// access to www.youtube.com.
+	youTubeEngine := youtube.New(youtube.Config{
+		HTTP:    httpClient.HTTP,
+		Limiter: limiter,
+		Logger:  logger,
+	})
+
 	registry := engine.New().
 		Register(redditEngine).
 		Register(hackerNewsEngine).
@@ -334,7 +345,8 @@ func run(cfg config.Config, logger *slog.Logger) error {
 		Register(discourseEngine).
 		Register(blueskyEngine).
 		Register(stackExchangeEngine).
-		Register(appStoreEngine)
+		Register(appStoreEngine).
+		Register(youTubeEngine)
 
 	// x.com walls headless browsers and twitter.com links fail in crawl4ai, so
 	// post URLs read public JSON mirrors directly (FxTwitter, then the embed
