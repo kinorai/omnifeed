@@ -1,0 +1,23 @@
+{
+  "resultCount": 1,
+  "results": [
+    {
+      "kind": "software",
+      "trackName": "Signal - Private Messenger",
+      "artistName": "Signal Messenger, LLC",
+      "formattedPrice": "Free",
+      "averageUserRating": 4.7277500000000003410605131648480892181396484375,
+      "userRatingCount": 1120913,
+      "version": "8.38.1",
+      "currentVersionReleaseDate": "2026-11-25T17:32:05Z",
+      "releaseDate": "2014-07-29T18:24:15Z",
+      "releaseNotes": "Bug fixes and improvements.",
+      "description": "Signal is a messaging app with privacy at its core.",
+      "primaryGenreName": "Social Networking",
+      "contentAdvisoryRating": "12+",
+      "fileSizeBytes": "252445696",
+      "minimumOsVersion": "15.0",
+      "trackViewUrl": "https://apps.apple.com/us/app/signal-private-messenger/id874139669?uo=4"
+    }
+  ]
+}

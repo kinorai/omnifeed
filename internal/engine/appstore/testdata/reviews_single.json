@@ -1,0 +1,54 @@
+{
+  "feed": {
+    "entry": {
+      "author": {
+        "uri": {
+          "label": "https://itunes.apple.com/us/reviews/id1749759742"
+        },
+        "name": {
+          "label": "reviewer"
+        },
+        "label": ""
+      },
+      "updated": {
+        "label": "2026-11-26T21:27:34-07:00"
+      },
+      "im:rating": {
+        "label": "1"
+      },
+      "im:version": {
+        "label": "8.38.1"
+      },
+      "id": {
+        "label": "14839557045"
+      },
+      "title": {
+        "label": "A title"
+      },
+      "content": {
+        "label": "Works well.\nSecond line.",
+        "attributes": {
+          "type": "text"
+        }
+      },
+      "link": {
+        "attributes": {
+          "rel": "related",
+          "href": "https://itunes.apple.com/us/review?id=874139669&type=Purple%20Software"
+        }
+      },
+      "im:voteSum": {
+        "label": "0"
+      },
+      "im:contentType": {
+        "attributes": {
+          "term": "Application",
+          "label": "Application"
+        }
+      },
+      "im:voteCount": {
+        "label": "0"
+      }
+    }
+  }
+}

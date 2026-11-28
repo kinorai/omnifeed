@@ -22,6 +22,7 @@ import (
 	"github.com/kinorai/omnifeed/internal/config"
 	"github.com/kinorai/omnifeed/internal/domain"
 	"github.com/kinorai/omnifeed/internal/engine"
+	"github.com/kinorai/omnifeed/internal/engine/appstore"
 	"github.com/kinorai/omnifeed/internal/engine/bluesky"
 	"github.com/kinorai/omnifeed/internal/engine/crawl4ai"
 	"github.com/kinorai/omnifeed/internal/engine/discourse"
@@ -316,13 +317,24 @@ func run(cfg config.Config, logger *slog.Logger) error {
 		Logger:  logger,
 	})
 
+	// apps.apple.com app pages render without reviews in the browser path and
+	// draw HTTP 429s; Apple's catalog API and customer-reviews feed serve the
+	// listing and the latest reviews keyless. Needs outbound access to
+	// itunes.apple.com.
+	appStoreEngine := appstore.New(appstore.Config{
+		Client:  httpClient,
+		Limiter: limiter,
+		Logger:  logger,
+	})
+
 	registry := engine.New().
 		Register(redditEngine).
 		Register(hackerNewsEngine).
 		Register(gitHubEngine).
 		Register(discourseEngine).
 		Register(blueskyEngine).
-		Register(stackExchangeEngine)
+		Register(stackExchangeEngine).
+		Register(appStoreEngine)
 
 	// x.com walls headless browsers and twitter.com links fail in crawl4ai, so
 	// post URLs read public JSON mirrors directly (FxTwitter, then the embed
