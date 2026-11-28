@@ -65,6 +65,13 @@ type rsshubItem struct {
 	} `json:"_extra"`
 }
 
+// profileCount is the post count a profile route asks RSSHub for. Without a
+// count, RSSHub's user route reads the page x.com shows logged-out visitors,
+// which holds only the latest few original posts (5 for a busy account,
+// measured 2026-11-28); any count switches it to the logged-in API, which also
+// returns reposts, as the profile page on x.com does.
+const profileCount = 20
+
 // rsshubPath is the RSSHub route for a timeline target.
 func rsshubPath(t target) string {
 	switch t.kind {
@@ -73,7 +80,7 @@ func rsshubPath(t target) string {
 	case kindFollowing:
 		return "/twitter/home_latest"
 	case kindProfile:
-		return "/twitter/user/" + url.PathEscape(t.handle)
+		return "/twitter/user/" + url.PathEscape(t.handle) + "/count=" + strconv.Itoa(profileCount)
 	default: // kindSearch: X operators (from:, since:, min_faves:) pass verbatim
 		return "/twitter/keyword/" + url.PathEscape(t.query)
 	}
