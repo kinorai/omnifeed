@@ -160,7 +160,7 @@ func TestTimelineRSSHubRoutes(t *testing.T) {
 	for _, tc := range []struct{ url, path, kind string }{
 		{"https://x.com/home", "/twitter/home", "home"},
 		{"https://x.com/home?f=following", "/twitter/home_latest", "following"},
-		{"https://twitter.com/example_dev", "/twitter/user/example_dev", "profile"},
+		{"https://twitter.com/example_dev", "/twitter/user/example_dev/count=20", "profile"},
 		{"https://x.com/search?q=from%3Aexample_dev+min_faves%3A10", "/twitter/keyword/from:example_dev%20min_faves:10", "search"},
 	} {
 		fake, rss := newRSSHub(t, http.StatusOK, fixture(t, "rsshub_home.json"))
