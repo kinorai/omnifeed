@@ -7,13 +7,13 @@ The **binary** reads every variable below. The Apple `container` launcher has a 
 `OMNIFEED_` variables of its own, for container names, host ports and images, which
 the binary never sees. They are in [apple-container.md](apple-container.md).
 
-**Egress.** Reddit and the generic fallback reach the web through crawl4ai. Six
-engines call their upstream directly: Hacker News reads `hn.algolia.com`, GitHub reads
+**Egress.** Reddit and the generic fallback reach the web through crawl4ai. Seven
+engines call their upstream directly: the App Store reads `itunes.apple.com`, Hacker News reads `hn.algolia.com`, GitHub reads
 `api.github.com`, Bluesky reads `public.api.bsky.app`, Discourse reads each host in
 `OMNIFEED_DISCOURSE_HOSTS`, Stack Exchange reads `api.stackexchange.com`, and Twitter/X
 reads `api.fxtwitter.com` (or `OMNIFEED_TWITTER_FXTWITTER_URL`), `cdn.syndication.twimg.com`,
 `api.vxtwitter.com` and `t.co`, plus the RSSHub at `OMNIFEED_TWITTER_RSSHUB_URL` for
-timelines. If outbound traffic may reach only crawl4ai, those six **break**; Twitter/X
+timelines. If outbound traffic may reach only crawl4ai, those seven **break**; Twitter/X
 posts then fall back to crawl4ai on the `x.com` URL. Restrict crawl4ai's own egress to public
 addresses with a network policy or firewall: its browser follows redirects that omnifeed
 cannot check before they are fetched ([SECURITY.md](../SECURITY.md)).
