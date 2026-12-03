@@ -339,9 +339,10 @@ type Config struct {
 
     // fetch_url response cache (internal/fetchcache). Stored in Redis when
     // RedisURL is set (shared by every replica), else in an in-process LRU of
-    // CacheMaxBytes. CacheTTLThreads applies to the dedicated engines (Reddit,
-    // Hacker News, Discourse, Bluesky, GitHub, Stack Exchange), CacheTTLPages to the generic
-    // page fallback; a TTL of 0 disables caching for that class.
+    // CacheMaxBytes. CacheTTLThreads applies to the thread engines (Reddit,
+    // Hacker News, Discourse, Bluesky, GitHub, Stack Exchange, X/Twitter),
+    // CacheTTLPages to the generic page fallback, App Store apps and YouTube
+    // videos; a TTL of 0 disables caching for that class.
     CacheEnabled      bool
     CacheTTLThreads   time.Duration
     CacheTTLPages     time.Duration
