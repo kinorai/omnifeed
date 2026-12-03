@@ -4,6 +4,8 @@
 Stdlib only. Run it with `python3 -I bench.py` once both servers answer:
   omnifeed      http://localhost:8081/mcp  (your stack)
   sharp-search  http://127.0.0.1:18080/mcp (run.sh starts it in a locked-down container)
+Unless omnifeed runs with OMNIFEED_DEV_NO_AUTH, export OMNIFEED_API_KEY first
+(run.sh reads it from omnifeed's .env); without it omnifeed answers 401.
 
 A fetch passes when the returned text contains a phrase only the real page has
 (a block page, a login wall or a cookie banner does not). A search passes when an
@@ -40,7 +42,8 @@ SERVERS = {
     },
 }
 TIMEOUT = 120
-# A pass needs at least this much text: a page title alone can carry the
+# A bot-page pass needs at least this much text (social posts can be shorter
+# and are exempt): a page title alone can carry the
 # phrase (coles.com.au answered 72 chars, washingtonpost.com 110, and both
 # "passed" on their title in the first run, 2026-12-03).
 MIN_CHARS = 300
@@ -248,7 +251,7 @@ def run_fetches(pages, label, results, rid):
                 tool, make = SERVERS[server]["fetch"]
                 ok, text, took, err = call(server, tool, make(url), rid)
                 rid += 1
-                passed = ok and phrase.lower() in text.lower() and len(text) >= MIN_CHARS
+                passed = ok and phrase.lower() in text.lower() and (label != "bot" or len(text) >= MIN_CHARS)
                 if ok and not passed:
                     why = "phrase missing" if phrase.lower() not in text.lower() else f"only {len(text)} chars"
                     err = f"{why}: " + " ".join(text.split())[:160]
