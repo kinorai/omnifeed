@@ -16,7 +16,7 @@ import (
 // MCP default when annotations are absent) and gate them behind a prompt.
 func TestTools_AnnotatedReadOnly(t *testing.T) {
 	cases := map[string]mcp.Tool{
-		"fetch_url":  FetchURL(nil, reddit.Options{}, nil, 0),
+		"fetch_url":  FetchURL(nil, reddit.Options{}, nil, 0, false),
 		"web_search": WebSearch(nil, 10, nil),
 	}
 	for name, tool := range cases {
@@ -36,7 +36,7 @@ func TestTools_AnnotatedReadOnly(t *testing.T) {
 // spooled to a file instead of reaching the model. Only fetch_url returns page
 // text, so only fetch_url declares it.
 func TestFetchURL_DeclaresMaxResultSizeAnnotation(t *testing.T) {
-	fetch := FetchURL(nil, reddit.Options{}, nil, 0)
+	fetch := FetchURL(nil, reddit.Options{}, nil, 0, false)
 	if got := fetch.Meta["anthropic/maxResultSizeChars"]; got != MaxFetchChars {
 		t.Errorf("fetch_url _meta[anthropic/maxResultSizeChars]: got %v, want %d", got, MaxFetchChars)
 	}
@@ -46,7 +46,7 @@ func TestFetchURL_DeclaresMaxResultSizeAnnotation(t *testing.T) {
 }
 
 func TestFetchURL_SizeParamsInSchema(t *testing.T) {
-	props := FetchURL(nil, reddit.Options{}, nil, 120000).
+	props := FetchURL(nil, reddit.Options{}, nil, 120000, false).
 		InputSchema["properties"].(map[string]any)
 	for _, name := range []string{"max_chars", "start_char"} {
 		p, isObject := props[name].(map[string]any)
@@ -68,7 +68,7 @@ func TestFetchURL_SizeParamsInSchema(t *testing.T) {
 // max_comments must state the HN default and absolute cap, and that the cut is
 // breadth-first — callers size requests from this text.
 func TestFetchURL_MaxCommentsDescription(t *testing.T) {
-	props := FetchURL(nil, reddit.Options{}, nil, 120000).
+	props := FetchURL(nil, reddit.Options{}, nil, 120000, false).
 		InputSchema["properties"].(map[string]any)
 	desc, _ := props["max_comments"].(map[string]any)["description"].(string)
 	for _, want := range []string{"Hacker News 500", "up to 5000", "breadth-first", "total_comments", "truncated"} {
@@ -190,7 +190,7 @@ func TestFetchURL_SizeControl(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tool := FetchURL(stubRegistry(tc.content, tc.contentType), reddit.Options{}, nil, tc.serverDefault)
+			tool := FetchURL(stubRegistry(tc.content, tc.contentType), reddit.Options{}, nil, tc.serverDefault, false)
 			res, err := tool.Handle(context.Background(), tc.args)
 			if err != nil {
 				t.Fatalf("Handle: %v", err)
@@ -264,7 +264,7 @@ func (e optsCapturingEngine) Crawl(_ context.Context, _ string, opts domain.Engi
 func TestFetchURL_ScanFullPageArg(t *testing.T) {
 	var got domain.EngineOptions
 	reg := engine.New().Fallback(optsCapturingEngine{got: &got})
-	tool := FetchURL(reg, reddit.Options{}, nil, 0)
+	tool := FetchURL(reg, reddit.Options{}, nil, 0, false)
 
 	if _, err := tool.Handle(context.Background(), map[string]any{"url": "https://example.com/feed"}); err != nil {
 		t.Fatalf("Handle: %v", err)
@@ -294,7 +294,7 @@ func TestFetchURL_ScanFullPageArg(t *testing.T) {
 func TestFetchURL_CommentCapArgs(t *testing.T) {
 	var got domain.EngineOptions
 	reg := engine.New().Fallback(optsCapturingEngine{got: &got})
-	tool := FetchURL(reg, reddit.Options{}, nil, 0)
+	tool := FetchURL(reg, reddit.Options{}, nil, 0, false)
 
 	if _, err := tool.Handle(context.Background(), map[string]any{
 		"url":             "https://news.ycombinator.com/item?id=1",
@@ -327,7 +327,7 @@ func TestFetchURL_CommentCapArgs(t *testing.T) {
 func TestFetchURL_FormatArgMarksExplicit(t *testing.T) {
 	var got domain.EngineOptions
 	reg := engine.New().Fallback(optsCapturingEngine{got: &got})
-	tool := FetchURL(reg, reddit.Options{Format: "toon"}, nil, 0)
+	tool := FetchURL(reg, reddit.Options{Format: "toon"}, nil, 0, false)
 
 	if _, err := tool.Handle(context.Background(), map[string]any{"url": "https://example.com/"}); err != nil {
 		t.Fatalf("Handle: %v", err)
@@ -343,5 +343,18 @@ func TestFetchURL_FormatArgMarksExplicit(t *testing.T) {
 		if !got.FormatExplicit || got.RedditFormat != f {
 			t.Errorf("format=%s: FormatExplicit=%v RedditFormat=%q, want true/%s", f, got.FormatExplicit, got.RedditFormat, f)
 		}
+	}
+}
+
+// The model cannot tell whether the server has an RSSHub, so fetch_url's
+// description says which: X search where it works, web_search where it does not.
+func TestFetchURL_XTimelinesDescription(t *testing.T) {
+	on := FetchURL(nil, reddit.Options{}, nil, 0, true).Description
+	off := FetchURL(nil, reddit.Options{}, nil, 0, false).Description
+	if !strings.Contains(on, "x.com/search?q=") || strings.Contains(on, "not available") {
+		t.Errorf("with RSSHub the description must offer X search: %q", on)
+	}
+	if strings.Contains(off, "x.com/search?q=") || !strings.Contains(off, "site='x.com'") {
+		t.Errorf("without RSSHub the description must send X searches to web_search: %q", off)
 	}
 }

@@ -415,7 +415,7 @@ func run(cfg config.Config, logger *slog.Logger) error {
 	// --- MCP tools (shared by the stdio and HTTP transports) ---
 
 	mcpTools := []mcp.Tool{
-		tools.FetchURL(dispatcher, redditDefaults, metrics, cfg.FetchMaxChars),
+		tools.FetchURL(dispatcher, redditDefaults, metrics, cfg.FetchMaxChars, cfg.TwitterEnabled && cfg.TwitterRSSHubURL != ""),
 	}
 	if searcher != nil {
 		mcpTools = append(mcpTools, tools.WebSearch(searcher, cfg.SearchMaxResults, metrics))

@@ -38,8 +38,11 @@ const (
 )
 
 // errNoRSSHub is the answer to a timeline URL when no RSSHub is configured.
-// Final: crawl4ai only gets X's logged-out shell for these pages.
-var errNoRSSHub = errors.New("X timelines need an RSSHub instance: set OMNIFEED_TWITTER_RSSHUB_URL") //nolint:staticcheck // "X" is the product name
+// Final: crawl4ai only gets X's logged-out shell for these pages. It is read
+// by the model calling fetch_url, so it says what still works.
+var errNoRSSHub = errors.New("X search, profiles and timelines are unavailable on this server: " + //nolint:staticcheck // "X" is the product name
+	"it has no RSSHub (set OMNIFEED_TWITTER_RSSHUB_URL); single X post URLs still work; " +
+	"for an X search use web_search with site='x.com'")
 
 // rsshubFeed is the JSON Feed 1.1 RSSHub returns for ?format=json, reduced to
 // what a timeline needs.

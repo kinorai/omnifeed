@@ -342,19 +342,21 @@ func TestHTMLText(t *testing.T) {
 
 // --- Errors -------------------------------------------------------------------
 
-// Without RSSHub the home timeline is a final error naming the variable
-// (logged out it is X's sign-in shell), while profiles and search are not
-// claimed and go to the generic engine as before.
+// Without RSSHub every timeline (home, following, profile, search) is a final
+// error naming the variable and the web_search way out: logged out, the
+// generic engine gets X's sign-in shell or a cookie banner.
 func TestTimelineWithoutRSSHub(t *testing.T) {
 	gen := &genericFake{doc: domain.Document{PageContent: "rendered", Metadata: map[string]string{}}}
 	e := New(Config{Logger: quiet, Client: httpx.New(nil), Generic: gen})
 	reg := engine.New().Register(e).Fallback(gen)
-	for _, u := range []string{"https://x.com/home", "https://x.com/home?f=following"} {
+	for _, u := range []string{"https://x.com/home", "https://x.com/home?f=following",
+		"https://x.com/example_dev", "https://x.com/search?q=parser"} {
 		if !e.Matches(u) {
 			t.Errorf("%s: not claimed", u)
 		}
 		_, err := reg.Crawl(context.Background(), u, domain.EngineOptions{})
-		if err == nil || !strings.Contains(err.Error(), "set OMNIFEED_TWITTER_RSSHUB_URL") {
+		if err == nil || !strings.Contains(err.Error(), "set OMNIFEED_TWITTER_RSSHUB_URL") ||
+			!strings.Contains(err.Error(), "site='x.com'") {
 			t.Errorf("%s: err = %v, want the RSSHub setup error", u, err)
 		}
 		if _, direct := e.Crawl(context.Background(), u, domain.EngineOptions{}); !domain.IsNoFallback(direct) {
@@ -363,18 +365,6 @@ func TestTimelineWithoutRSSHub(t *testing.T) {
 	}
 	if len(gen.urls) != 0 {
 		t.Errorf("fallback crawled %v", gen.urls)
-	}
-
-	for _, u := range []string{"https://x.com/example_dev", "https://x.com/search?q=parser"} {
-		if e.Matches(u) {
-			t.Errorf("%s: claimed without RSSHub", u)
-		}
-		if _, err := reg.Crawl(context.Background(), u, domain.EngineOptions{}); err != nil {
-			t.Errorf("%s: registry err = %v, want the generic render", u, err)
-		}
-	}
-	if len(gen.urls) != 2 {
-		t.Errorf("fallback crawled %v, want the profile and the search", gen.urls)
 	}
 
 	withRSSHub := New(Config{Logger: quiet, Client: httpx.New(nil), RSSHubURL: "http://rsshub.test"})
