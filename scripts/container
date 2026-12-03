@@ -5,10 +5,11 @@
 # this script plays that role: it runs the three services, resolves the upstreams'
 # container IPs, and wires omnifeed to them. No `sudo`, no host DNS config.
 #
-#   ./scripts/container up        # start searxng + crawl4ai + omnifeed (tokenless)
-#   ./scripts/container down      # stop + remove the three containers
+#   ./scripts/container up        # start searxng + crawl4ai + omnifeed (tokenless),
+#                                 # plus rsshub when an X auth_token is set
+#   ./scripts/container down      # stop + remove the containers
 #   ./scripts/container status    # show state / IP / health at a glance
-#   ./scripts/container logs [svc] [-f]   # tail logs (svc: omnifeed|searxng|crawl4ai)
+#   ./scripts/container logs [svc] [-f]   # tail logs (svc: omnifeed|searxng|crawl4ai|rsshub)
 #   ./scripts/container exec <svc> [cmd…] # run a command in one service (default: sh)
 #   ./scripts/container stats     # live CPU / memory of the three containers
 #   ./scripts/container restart   # down + up
@@ -51,7 +52,7 @@ load_env_file() {
     # Only names this script could plausibly read, so a stray line in .env can
     # never rewrite PATH or HOME.
     case "$k" in
-      OMNIFEED_*|SEARXNG_*|CRAWL4AI_*|BRAVEAPI_*|GOOGLE_CSE_*) ;;
+      OMNIFEED_*|SEARXNG_*|CRAWL4AI_*|BRAVEAPI_*|GOOGLE_CSE_*|RSSHUB_*) ;;
       *) continue ;;
     esac
     [ -n "${!k:-}" ] || export "$k=$v"
@@ -68,6 +69,7 @@ load_env_file "$REPO/.env"
 SEARXNG_IMAGE="${SEARXNG_IMAGE:-searxng/searxng:2026.8.22-9fea41204}"
 CRAWL4AI_IMAGE="${CRAWL4AI_IMAGE:-unclecode/crawl4ai:0.9.5}"
 OMNIFEED_IMAGE="${OMNIFEED_IMAGE:-kinorai/omnifeed:latest}"
+RSSHUB_IMAGE="${RSSHUB_IMAGE:-diygod/rsshub:2026-11-24}"
 PLATFORM="${OMNIFEED_PLATFORM:-linux/arm64}"
 
 # A name prefix lets you run this alongside the Docker stack (or a second copy)
@@ -76,6 +78,7 @@ PREFIX="${OMNIFEED_PREFIX:-}"
 SEARXNG="${PREFIX}searxng"
 CRAWL4AI="${PREFIX}crawl4ai"
 OMNIFEED="${PREFIX}omnifeed"
+RSSHUB="${PREFIX}rsshub"
 
 # Host ports. omnifeed is published for you to use; crawl4ai is published so the
 # health-wait can reach it (Apple `container` IPs are not routable from the host).
@@ -317,6 +320,68 @@ render_searxng_settings() {
   if [ -n "${cx:-}" ]; then log "google cse: CX injected from ${cx_source}"; fi
 }
 
+# X search, profiles and timelines come from RSSHub, which reads X with the
+# auth_token cookie of a logged-in X account. Use a second account: X can lock
+# the one RSSHub runs on, and the cookie is that account's whole session.
+# resolve_x_token sets x_token and x_token_source from the first non-empty of
+# $RSSHUB_TWITTER_AUTH_TOKEN and the output of $RSSHUB_TWITTER_AUTH_TOKEN_COMMAND,
+# the same way the Brave key is resolved above. For example:
+#   macOS Keychain: export RSSHUB_TWITTER_AUTH_TOKEN_COMMAND="security find-generic-password -s omnifeed-x-auth-token -w"
+# Neither set: rsshub is not started, and omnifeed answers X search and profile
+# URLs with an error that sends the model to web_search instead.
+resolve_x_token() {
+  x_token=""; x_token_source=""
+  if [ -n "${RSSHUB_TWITTER_AUTH_TOKEN:-}" ]; then
+    x_token="$RSSHUB_TWITTER_AUTH_TOKEN"; x_token_source=env
+  elif [ -n "${RSSHUB_TWITTER_AUTH_TOKEN_COMMAND:-}" ]; then
+    x_token="$(eval "$RSSHUB_TWITTER_AUTH_TOKEN_COMMAND" 2>/dev/null || true)"
+    x_token_source=command
+  fi
+}
+
+# start_rsshub — (re)create rsshub with the X cookie and a fresh ACCESS_KEY, and
+# set rsshub_ip and rsshub_key for omnifeed. Always recreated: it holds no state
+# (omnifeed caches what it reads), and a reused container would keep a stale
+# cookie. The cookie goes in through a mode-600 env file deleted right after, so
+# it never reaches an argv or a log. ACCESS_KEY matters because every container
+# on this network can reach rsshub, and without it anyone could read X as you.
+start_rsshub() {
+  rsshub_ip=""; rsshub_key=""
+  rm_one "$RSSHUB"
+  resolve_x_token
+  if [ -z "$x_token" ]; then
+    log "rsshub: no X auth_token (RSSHUB_TWITTER_AUTH_TOKEN[_COMMAND]) — X search off"
+    return 0
+  fi
+  rsshub_key="$(gen_token)"
+  local envf
+  envf="$(umask 077; mktemp "${TMPDIR:-/tmp}/omnifeed-rsshub.XXXXXX")"
+  {
+    printf 'NODE_ENV=production\n'
+    printf 'CACHE_TYPE=\n'
+    printf 'ACCESS_KEY=%s\n' "$rsshub_key"
+    printf 'TWITTER_AUTH_TOKEN=%s\n' "$x_token"
+  } > "$envf"
+  log "run   $RSSHUB (X auth_token from ${x_token_source})"
+  if ! container run -d --name "$RSSHUB" --platform "$PLATFORM" --env-file "$envf" "$RSSHUB_IMAGE" >/dev/null; then
+    rm -f "$envf"
+    warn "rsshub failed to start — X search off"
+    rsshub_key=""
+    return 0
+  fi
+  rm -f "$envf"
+  local i
+  for i in $(seq 1 15); do
+    rsshub_ip="$(ip_of "$RSSHUB")"
+    [ -n "$rsshub_ip" ] && break
+    sleep 1
+  done
+  if [ -z "$rsshub_ip" ]; then
+    warn "could not resolve rsshub IP — X search off"
+    rsshub_key=""
+  fi
+}
+
 rm_one() {
   container stop "$1" >/dev/null 2>&1 || true
   container rm   "$1" >/dev/null 2>&1 || true
@@ -394,7 +459,9 @@ up() {
   searxng_ip="$(ip_of "$SEARXNG")"
   [ -n "$crawl4ai_ip" ] || die "could not resolve crawl4ai container IP (is it running?)"
   [ -n "$searxng_ip" ]  || warn "could not resolve searxng IP — web_search will be disabled"
-  log "upstreams: crawl4ai=${crawl4ai_ip} searxng=${searxng_ip:-<none>}"
+  local rsshub_ip rsshub_key x_token x_token_source
+  start_rsshub
+  log "upstreams: crawl4ai=${crawl4ai_ip} searxng=${searxng_ip:-<none>} rsshub=${rsshub_ip:-<none>}"
 
   # 3. omnifeed — always recreated so it is wired to the CURRENT upstream IPs.
   #    Tokenless, mirroring `docker compose up` (OMNIFEED_DEV_NO_AUTH=true).
@@ -405,6 +472,10 @@ up() {
     -e OMNIFEED_DEV_NO_AUTH=true
   )
   [ -n "$searxng_ip" ] && env_args+=( -e "OMNIFEED_SEARXNG_URL=http://${searxng_ip}:8080" )
+  if [ -n "$rsshub_ip" ]; then
+    env_args+=( -e "OMNIFEED_TWITTER_RSSHUB_URL=http://${rsshub_ip}:1200"
+                -e "OMNIFEED_TWITTER_RSSHUB_KEY=${rsshub_key}" )
+  fi
   # Every other OMNIFEED_* you set in .env or the shell reaches the binary, so a
   # knob like OMNIFEED_SEARCH_AUDIT or OMNIFEED_REDDIT_MAX_COMMENTS needs no
   # change here. Two groups are skipped: the three above, which are derived from
@@ -415,6 +486,9 @@ up() {
   for v in $(compgen -v OMNIFEED_ 2>/dev/null || true); do
     case "$v" in
       OMNIFEED_CRAWL4AI_URL|OMNIFEED_CRAWL4AI_TOKEN|OMNIFEED_SEARXNG_URL) continue ;;
+      # Derived from the rsshub this script started; your own (an RSSHub
+      # elsewhere) passes through when no X auth_token is set here.
+      OMNIFEED_TWITTER_RSSHUB_URL|OMNIFEED_TWITTER_RSSHUB_KEY) [ -z "$rsshub_ip" ] || continue ;;
       OMNIFEED_PREFIX|OMNIFEED_PLATFORM|OMNIFEED_IMAGE|OMNIFEED_LAUNCHER) continue ;;
       OMNIFEED_PORT_*|OMNIFEED_CRAWL4AI_PORT|OMNIFEED_CRAWL4AI_MEMORY) continue ;;
     esac
@@ -442,6 +516,7 @@ up() {
 
 down() {
   rm_one "$OMNIFEED"
+  rm_one "$RSSHUB"
   rm_one "$CRAWL4AI"
   rm_one "$SEARXNG"
   log "down complete (containers removed)"
@@ -453,6 +528,9 @@ update() {
   container image pull "$SEARXNG_IMAGE"  >/dev/null || warn "pull failed: $SEARXNG_IMAGE"
   container image pull "$CRAWL4AI_IMAGE" >/dev/null || warn "pull failed: $CRAWL4AI_IMAGE"
   container image pull "$OMNIFEED_IMAGE" >/dev/null || warn "pull failed: $OMNIFEED_IMAGE"
+  if [ -n "${RSSHUB_TWITTER_AUTH_TOKEN:-}${RSSHUB_TWITTER_AUTH_TOKEN_COMMAND:-}" ]; then
+    container image pull "$RSSHUB_IMAGE" >/dev/null || warn "pull failed: $RSSHUB_IMAGE"
+  fi
   log "recreating stack with updated images…"
   down
   up
@@ -473,6 +551,7 @@ logs() {
     searxng)  target="$SEARXNG";  shift ;;
     crawl4ai) target="$CRAWL4AI"; shift ;;
     omnifeed) target="$OMNIFEED"; shift ;;
+    rsshub)   target="$RSSHUB";   shift ;;
   esac
   container logs "$@" "$target"
 }
@@ -487,7 +566,8 @@ exec_in() {
     searxng)  target="$SEARXNG" ;;
     crawl4ai) target="$CRAWL4AI" ;;
     omnifeed) target="$OMNIFEED" ;;
-    *) die "exec needs a service: omnifeed|searxng|crawl4ai" ;;
+    rsshub)   target="$RSSHUB" ;;
+    *) die "exec needs a service: omnifeed|searxng|crawl4ai|rsshub" ;;
   esac
   shift
   [ $# -gt 0 ] || set -- sh
@@ -505,7 +585,7 @@ exec_in() {
 stats() {
   ensure_system
   local n present=()
-  for n in "$SEARXNG" "$CRAWL4AI" "$OMNIFEED"; do
+  for n in "$SEARXNG" "$CRAWL4AI" "$RSSHUB" "$OMNIFEED"; do
     is_running "$n" && present+=("$n")
   done
   [ "${#present[@]}" -gt 0 ] || die "no containers running — start the stack first:  $0 up"
@@ -515,7 +595,7 @@ stats() {
 status() {
   printf '%-12s %-9s %-16s %s\n' SERVICE STATE IP CONTAINER
   local pair label cname st
-  for pair in "searxng:$SEARXNG" "crawl4ai:$CRAWL4AI" "omnifeed:$OMNIFEED"; do
+  for pair in "searxng:$SEARXNG" "crawl4ai:$CRAWL4AI" "rsshub:$RSSHUB" "omnifeed:$OMNIFEED"; do
     label="${pair%%:*}"; cname="${pair#*:}"
     if ! exists "$cname"; then
       printf '%-12s %-9s %-16s %s\n' "$label" absent - "$cname"
