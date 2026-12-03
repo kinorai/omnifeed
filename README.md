@@ -4,7 +4,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/tagline.svg" width="860" alt="Self-hosted web search + fetch MCP, with dedicated engines for Reddit, X, Hacker News, GitHub, YouTube, Bluesky, Stack Overflow, Discourse and the App Store, plus any URL"/>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/tagline-dark.svg"/>
+    <img src="docs/assets/tagline.svg" width="860" alt="Self-hosted web search + fetch MCP, with dedicated engines for Reddit, X, Hacker News, GitHub, YouTube, Bluesky, Stack Exchange, Discourse and the App Store, plus any URL"/>
+  </picture>
 </p>
 
 <p align="center">
