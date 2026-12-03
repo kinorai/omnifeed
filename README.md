@@ -17,28 +17,50 @@
 </p>
 
 <p align="center">
-omnifeed gives an AI agent the full research loop, <b>search → URLs → content</b>, on self-hosted
-<a href="https://github.com/searxng/searxng">SearXNG</a> and <a href="https://github.com/unclecode/crawl4ai">crawl4ai</a>.
-Its <b>Reddit engine</b> returns full comment trees as <a href="https://github.com/toon-format/toon">TOON</a>,
-lossless and about 40% fewer tokens than JSON, with <b>no Reddit API key</b>. Hacker News, GitHub, Bluesky, Discourse, Stack Exchange, X/Twitter,
-YouTube and the App Store get their own engines too.
+omnifeed lets an AI agent <b>search the web and read what it finds</b>: whole Reddit threads,<br/>
+X posts, YouTube transcripts, GitHub issues, or any other page. It runs on your own machine,<br/>
+on <a href="https://github.com/searxng/searxng">SearXNG</a> and <a href="https://github.com/unclecode/crawl4ai">crawl4ai</a>.
 </p>
 
-- **`web_search`** queries SearXNG (Google, Bing, DDG, Reddit included) and returns ranked URLs with titles and snippets. Pass `site` to scope results to one hostname. Naming the site in the query text fails, because engines read it as a topic word. With `OMNIFEED_TINYFISH_API_KEY` set, [TinyFish](https://www.tinyfish.ai/search) backs SearXNG up when a search fails, comes back empty or thin, or runs without Google ([search failover](docs/configuration.md#search-failover)).
-- **`fetch_url`** returns any URL as clean markdown through crawl4ai. Dedicated engines return TOON instead: Reddit threads and `/r/{sub}` listings, read with an OAuth client ID or a session cookie when one is set and through a real browser otherwise (listings honor the URL's `?t=` and `?limit=`), plus Hacker News, GitHub issues and pull requests, Bluesky posts and profiles, Discourse topics, and Stack Exchange questions (Stack Overflow, Super User, Server Fault, Ask Ubuntu, MathOverflow and every `*.stackexchange.com` site, with answers by votes and the accepted one marked) from their public APIs. The GitHub engine also returns compact markdown for repository roots (metadata, latest release, README), files, directories, releases, commits, gists and, with a token, discussions. YouTube video links (`watch?v=`, `youtu.be`, shorts, live, embed) return markdown with the details, the description and the transcript in one timestamped paragraph per minute. App Store app pages (`apps.apple.com/…/id…`) return markdown with the listing, what's new, the description and up to the 50 latest written reviews, from Apple's catalog API and customer-reviews feed. X/Twitter post links (`x.com`, `twitter.com`, the fxtwitter/vxtwitter mirrors and `t.co`) return markdown with the full text, quote, media alt text, community note, poll, the author's thread and top replies, read from FxTwitter with syndication, vxTwitter and crawl4ai as fallbacks. With an RSSHub instance (`OMNIFEED_TWITTER_RSSHUB_URL`), `x.com/home`, `x.com/home?f=following`, profiles and `x.com/search?q=` (X operators included) return the listed posts with their counts. Without one, those URLs return an error that points to `web_search` with `site='x.com'`.
+It gives the agent two MCP tools:
+
+| Tool | What it does |
+|---|---|
+| **`web_search`** | Searches Google, Bing and DuckDuckGo through SearXNG and returns links with titles and snippets. Pass `site` to stay on one website. |
+| **`fetch_url`** | Opens any link and returns its content as clean text. |
+
+The agent calls `web_search`, picks links, then calls `fetch_url`. `fetch_url` is always there; `web_search` appears once a searcher is configured (SearXNG, [TinyFish](docs/configuration.md#search-failover), or both).
+
+<a id="what-it-reads"></a>`fetch_url` reads these sites through their own APIs, so the agent gets all of it, not just what a browser shows:
+
+| Link | What the agent gets |
+|---|---|
+| Reddit thread or subreddit | Every comment, in compact [TOON](https://github.com/toon-format/toon) (about 40% fewer tokens than JSON) |
+| Hacker News | The story and every comment |
+| X/Twitter post | The text, quoted post, community note, the author's thread and top replies |
+| X search, profiles, home timeline | The posts with their counts ([needs RSSHub](docs/configuration.md#twitterx-timelines)) |
+| YouTube video | The details, description and full transcript, with timestamps |
+| GitHub | Issues and PRs with comments, repos (README, latest release), files, releases, commits, gists, and discussions with a token |
+| Stack Overflow and every Stack Exchange site | The question and its answers by votes, the accepted one marked |
+| Bluesky | Posts with replies, and profiles |
+| Discourse forums | The whole topic |
+| App Store app | The listing, what's new and the 50 latest reviews |
+| Anything else | The page as markdown, rendered in a headless browser |
+
+How each site is reached and tuned: [Reddit access](docs/configuration.md#reddit-access), [search failover](docs/configuration.md#search-failover), [every setting](docs/configuration.md).
 
 <img src="https://user-images.githubusercontent.com/74038190/212284100-561aa473-3905-4a80-b561-0d28506553ee.gif" width="100%">
 
 ## <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Activities/Sparkles.png" width="26" height="26" /> Why omnifeed
 
-| | omnifeed | Cloud web MCPs and other Reddit MCPs |
+| | omnifeed | Typical web or Reddit MCP |
 |---|---|---|
-| Works on Reddit | ✅ your own IP, with an OAuth client ID, a session cookie or a real browser | ❌ datacenter IPs get 403 |
-| Search and crawl in one self-hosted service | ✅ SearXNG + crawl4ai | ❌ search-only or crawl-only |
-| Full comment tree (`/api/morechildren` expansion) | ✅ up to 40 rounds, about 4k comments (10 "more replies" requests through the browser) | ❌ |
-| Token-efficient output | ✅ TOON, about 40% smaller than JSON | ❌ verbose JSON or truncated bodies |
-| Dedicated engines beyond Reddit | ✅ Hacker News, GitHub, Bluesky, Discourse, Stack Exchange, X/Twitter, YouTube, App Store | — |
-| Generic crawl for every other URL | ✅ via crawl4ai | ❌ |
+| Reads Reddit | ✅ from your own IP, with a Reddit app ID, your login cookie or a real browser | ❌ blocked from cloud servers |
+| Whole Reddit threads | ✅ loads the hidden "more replies", up to about 4,000 comments | ❌ the first page only |
+| Search and read in one service | ✅ | ❌ one or the other |
+| Sites read through their own APIs | ✅ nine, [listed above](#what-it-reads) | — |
+| Compact output | ✅ TOON, about 40% smaller than JSON | ❌ verbose JSON or cut-off text |
+| Runs on your machine | ✅ SearXNG + crawl4ai, no cloud account | ❌ often a hosted API |
 | Front-ends | MCP, Open WebUI, REST | MCP only, mostly |
 
 <img src="https://user-images.githubusercontent.com/74038190/212284100-561aa473-3905-4a80-b561-0d28506553ee.gif" width="100%">
@@ -60,7 +82,7 @@ This starts omnifeed, SearXNG and crawl4ai, <b>tokenless out of the box</b>, bec
 
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Objects/Electric%20Plug.png" width="22" height="22" /> As an MCP server
 
-Works with any MCP client, including **Claude Code, Cursor, Codex, Gemini CLI, OpenCode, Windsurf and Pi**. One endpoint serves the stateless MCP protocol and the older initialize-era revisions. Stateless requests get the spec's HTTP statuses, 400 for header or version violations and 404 for unknown methods. Initialize-era responses stay 200. omnifeed rejects cross-origin browser requests unless [`OMNIFEED_ALLOWED_ORIGINS`](docs/configuration.md) lists them.
+Works with any MCP client: **Claude Code, Cursor, Codex, Gemini CLI, OpenCode, Windsurf, Pi** and the rest. Protocol details (versions, status codes, allowed origins) are in [docs/configuration.md](docs/configuration.md#mcp-protocol).
 
 **HTTP, recommended.** `docker compose up` already serves MCP on `:8081`. Point your client at it:
 
@@ -108,9 +130,7 @@ Spawn the container and tell it where crawl4ai and SearXNG are, and crawl4ai's t
 `-e OMNIFEED_CRAWL4AI_TOKEN` passes the variable through from the client's environment. On Linux, add `"--add-host=host.docker.internal:host-gateway"` to the args. The compose stack does not publish crawl4ai on the host; to use its crawl4ai and SearXNG, add `"--network", "omnifeed_default"` and use `http://crawl4ai:11235/crawl` and `http://searxng:8080`.
 </details>
 
-**`fetch_url`** is always available. **`web_search`** appears only when a searcher is configured: `OMNIFEED_SEARXNG_URL`, `OMNIFEED_TINYFISH_API_KEY`, or both. The agent calls `web_search`, picks URLs, then calls `fetch_url`.
-
-`/crawl` returns `[{"page_content": "...", "metadata": {...}}]`, the shape of a LangChain or LlamaIndex `Document`, so a custom document loader takes a few lines.
+**Other front-ends.** Open WebUI's loader calls `POST /crawl`, and scripts can call `POST /search`. `/crawl` returns `[{"page_content": "...", "metadata": {...}}]`, the shape of a LangChain or LlamaIndex `Document`, so a custom loader takes a few lines.
 
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Objects/Locked%20with%20Key.png" width="22" height="22" /> Authentication
 
@@ -132,63 +152,20 @@ omnifeed reads `OMNIFEED_`-prefixed environment variables. You usually **set onl
 
 **Running more than one replica?** Set `OMNIFEED_REDIS_URL` so the rate limiters share state and the deployment obeys one limit. Without it, N replicas send N times the configured rate, which upstream search engines notice. If Redis goes down, the limiters fall back to per-process pacing and crawls keep working.
 
+**Observability.** Prometheus metrics are on `:9090/metrics`. [docs/configuration.md](docs/configuration.md#prometheus-metrics) lists them. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export OpenTelemetry traces ([Tracing](docs/configuration.md#tracing)); every response carries `X-Request-Id` ([Request ids](docs/configuration.md#request-ids-and-log-correlation)).
+
 <img src="https://user-images.githubusercontent.com/74038190/212284100-561aa473-3905-4a80-b561-0d28506553ee.gif" width="100%">
 
 ## <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Travel%20and%20places/Building%20Construction.png" width="26" height="26" /> Architecture
 
-```mermaid
-%%{init: {"theme":"base","themeVariables":{"background":"transparent","mainBkg":"#161b22","primaryColor":"#161b22","primaryTextColor":"#e6edf3","primaryBorderColor":"#FF4500","lineColor":"#8b949e","secondaryColor":"#161b22","tertiaryColor":"#161b22"},"flowchart":{"curve":"basis","htmlLabels":false}}}%%
-flowchart TB
-  crawl["POST /crawl"] e1@--> owt["Open WebUI<br/>transport"]
-  search["POST /search"] e2@--> sat["SearchAPI<br/>transport"]
-  mcpStdio["MCP stdio"] e3@--> mcp["MCP server"]
-  mcpHTTP["MCP HTTP /mcp"] e4@--> mcp
-
-  owt e5@--> reg["Engine Registry"]
-  mcp -- crawl tools --> reg
-  sat e6@--> searcher["Searcher<br/>(SearXNG, TinyFish backup)"]
-  mcp -- search tool --> searcher
-
-  reg e7@--> reddit["Reddit engine<br/>(TOON)"]
-  reg e12@--> hn["Hacker News engine<br/>(TOON)"]
-  reg e14@--> gh["GitHub engine<br/>(TOON + markdown)"]
-  reg e16@--> disc["Discourse engine<br/>(TOON)"]
-  reg e18@--> bsky["Bluesky engine<br/>(TOON)"]
-  reg e19@--> se["Stack Exchange engine<br/>(TOON)"]
-  reg e20@--> tw["X/Twitter engine<br/>(markdown)"]
-  reg e21@--> yt["YouTube engine<br/>(markdown)"]
-  reg e22@--> app["App Store engine<br/>(markdown)"]
-  reg e8@--> generic["Generic fallback<br/>(markdown)"]
-  reddit e9@--> c4["crawl4ai upstream<br/>(headless browser)"]
-  generic e10@--> c4
-  hn e13@--> algolia["Algolia HN API<br/>(hn.algolia.com)"]
-  gh e15@--> ghapi["GitHub REST + GraphQL API<br/>(api.github.com)"]
-  disc e17@--> discapi["Discourse topic JSON<br/>(allowlisted forums)"]
-  reddit e23@--> redditapi["Reddit JSON<br/>(client ID or session cookie)"]
-  bsky e24@--> bskyapi["Bluesky AppView<br/>(public.api.bsky.app)"]
-  se e25@--> seapi["Stack Exchange API<br/>(api.stackexchange.com)"]
-  tw e26@--> twapi["FxTwitter, syndication, vxTwitter<br/>(RSSHub for timelines)"]
-  tw e27@--> c4
-  yt e28@--> ytapi["YouTube player + captions<br/>(www.youtube.com)"]
-  app e29@--> appapi["Apple catalog + reviews feed<br/>(itunes.apple.com)"]
-  searcher e11@--> sx["SearXNG upstream<br/>(Google / Bing / DDG)"]
-  searcher e30@--> tf["TinyFish Search API<br/>(api.search.tinyfish.ai)"]
-
-  classDef box fill:#161b22,stroke:#30363d,stroke-width:1px,color:#e6edf3;
-  classDef accent fill:#0d1117,stroke:#FF4500,stroke-width:2px,color:#ffd9b3;
-  classDef animate stroke:#FF4500,stroke-width:2px,stroke-dasharray:10 6,stroke-dashoffset:900,animation:dash 14s linear infinite;
-  class crawl,search,mcpStdio,mcpHTTP,owt,sat box;
-  class mcp,reg,searcher,reddit,hn,gh,disc,bsky,se,tw,yt,app,generic,c4,sx,tf,algolia,ghapi,discapi,redditapi,bskyapi,seapi,twapi,ytapi,appapi accent;
-  class e1,e2,e3,e4,e5,e6,e7,e8,e9,e10,e11,e12,e13,e14,e15,e16,e17,e18,e19,e20,e21,e22,e23,e24,e25,e26,e27,e28,e29,e30 animate;
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg"/>
+  <img src="docs/assets/architecture.svg" width="100%" alt="Three front-ends (REST /search, MCP, Open WebUI /crawl) reach the searcher, which asks SearXNG with TinyFish as backup, and the engine registry, which sends each link to an engine for Reddit, Hacker News, X, GitHub, YouTube, Bluesky, Stack Exchange, Discourse or the App Store (each reads the site's own API), or renders any other page in crawl4ai's headless browser."/>
+</picture>
 
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Objects/Shield.png" width="22" height="22" /> Reddit access
 
 Reddit closed its JSON to logged-out clients in 2026. The Reddit engine reads it with an OAuth client ID or a logged-in session cookie, and falls back to a **real headless browser** that reads the rendered page. Sustained scraping can still raise your IP's risk score, so slow down if fetches return the block page. [Details and tuning](docs/configuration.md#reddit-access).
-
-### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Activities/Puzzle%20Piece.png" width="22" height="22" /> Extending it
-
-Engines, searchers, MCP tools and transports each plug into one small port. **[AGENTS.md, Adding things](AGENTS.md#adding-things)** has the steps.
 
 <img src="https://user-images.githubusercontent.com/74038190/212284100-561aa473-3905-4a80-b561-0d28506553ee.gif" width="100%">
 
@@ -200,9 +177,7 @@ make check        # vet + fix-check + lint + test, hermetic: no upstreams or tok
 make compose-up   # full stack on ports 8080 / 8081 / 9090 (writes .env with a crawl4ai token once)
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow and [SECURITY.md](SECURITY.md) to report a vulnerability. Coding agents read [AGENTS.md](AGENTS.md).
-
-Prometheus metrics are on `:9090/metrics`. [docs/configuration.md](docs/configuration.md#prometheus-metrics) lists them. Set `OTEL_EXPORTER_OTLP_ENDPOINT` to export OpenTelemetry traces ([Tracing](docs/configuration.md#tracing)); every response carries `X-Request-Id` ([Request ids](docs/configuration.md#request-ids-and-log-correlation)).
+Coding agents read [AGENTS.md](AGENTS.md).
 
 <img src="https://user-images.githubusercontent.com/74038190/212284100-561aa473-3905-4a80-b561-0d28506553ee.gif" width="100%">
 
@@ -218,7 +193,7 @@ Prometheus metrics are on `:9090/metrics`. [docs/configuration.md](docs/configur
 
 </div>
 
-New engines, searchers, MCP tools and transports are welcome. Start with [AGENTS.md](AGENTS.md#adding-things) and [CONTRIBUTING.md](CONTRIBUTING.md).
+New engines, searchers, MCP tools and transports are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) has the workflow and [AGENTS.md, Adding things](AGENTS.md#adding-things) the steps. Report a vulnerability through [SECURITY.md](SECURITY.md).
 
 ## <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Objects/Page%20Facing%20Up.png" width="26" height="26" /> License
 
