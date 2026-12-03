@@ -265,8 +265,7 @@ type Config struct {
     // the public api.fxtwitter.com, or a self-hosted FxEmbed. TwitterMaxReplies
     // caps the replies rendered under a post. TwitterRSSHubURL is the RSSHub
     // instance the X timelines (home, following, profiles, search) are read
-    // from; empty = home answers an error and profiles and search go to the
-    // generic engine. TwitterRSSHubKey is that instance's ACCESS_KEY, sent as
+    // from; empty = every timeline answers an error naming the variable. TwitterRSSHubKey is that instance's ACCESS_KEY, sent as
     // its key parameter; empty = none. TwitterConcurrency and TwitterDelay pace
     // the engine's own calls per host (FxTwitter, syndication, vxTwitter, t.co,
     // RSSHub) instead of the crawl limiter's 1.5s: a timeline loads every post

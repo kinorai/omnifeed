@@ -23,7 +23,7 @@ When every source fails the engine returns a classified "tweet unavailable" erro
 - [type Engine](<#Engine>)
   - [func New\(cfg Config\) \*Engine](<#New>)
   - [func \(e \*Engine\) Crawl\(ctx context.Context, rawURL string, opts domain.EngineOptions\) \(domain.Document, error\)](<#Engine.Crawl>)
-  - [func \(e \*Engine\) Matches\(rawURL string\) bool](<#Engine.Matches>)
+  - [func \(\*Engine\) Matches\(rawURL string\) bool](<#Engine.Matches>)
   - [func \(\*Engine\) Name\(\) string](<#Engine.Name>)
 - [type OutPost](<#OutPost>)
 - [type Output](<#Output>)
@@ -62,8 +62,8 @@ type Config struct {
     VxTwitterURL   string // defaults to the public endpoint; overridden in tests
     MaxReplies     int    // defaults to DefaultMaxReplies
     // RSSHubURL is the RSSHub instance the timelines (home, following,
-    // profiles, search) are read from; empty = home answers an error and
-    // profiles and search are not claimed.
+    // profiles, search) are read from; empty = every timeline answers an
+    // error naming the variable.
     // RSSHubKey is its ACCESS_KEY, sent as the key parameter.
     RSSHubURL string
     RSSHubKey string
@@ -108,10 +108,10 @@ Crawl renders the post or the timeline behind rawURL.
 ### func \(\*Engine\) Matches
 
 ```go
-func (e *Engine) Matches(rawURL string) bool
+func (*Engine) Matches(rawURL string) bool
 ```
 
-Matches claims post URLs and the home timeline \(For you and Following\) on x.com, twitter.com and the fixer mirrors, and t.co short links. Profiles and search are claimed only when an RSSHub is configured; without one they fall through like profile tabs, lists and the rest, to the generic engine \(which rewrites twitter.com to x.com\). The home timeline is claimed either way: logged out it is only X's sign\-in shell, so the engine's error naming OMNIFEED\_TWITTER\_RSSHUB\_URL beats a crawl of it.
+Matches claims post URLs, the timelines \(home, following, profiles and search\) on x.com, twitter.com and the fixer mirrors, and t.co short links. Profile tabs, lists and the rest fall through to the generic engine \(which rewrites twitter.com to x.com\). The timelines are claimed even without an RSSHub: logged out, a crawl of them gets X's sign\-in shell or its cookie banner as a successful page, so the engine's errNoRSSHub beats it.
 
 <a name="Engine.Name"></a>
 ### func \(\*Engine\) Name
