@@ -31,7 +31,7 @@ It gives the agent two MCP tools:
 
 The agent calls `web_search`, picks links, then calls `fetch_url`. `fetch_url` is always there; `web_search` appears once a searcher is configured (SearXNG, [TinyFish](docs/configuration.md#search-failover), or both).
 
-<a id="what-it-reads"></a>`fetch_url` reads these sites through their own APIs, so the agent gets all of it, not just what a browser shows:
+<a id="what-it-reads"></a>`fetch_url` has a dedicated engine for these sites, mostly reading their public APIs, so the agent gets all of it, not just what a browser shows:
 
 | Link | What the agent gets |
 |---|---|
@@ -56,9 +56,9 @@ How each site is reached and tuned: [Reddit access](docs/configuration.md#reddit
 | | omnifeed | Typical web or Reddit MCP |
 |---|---|---|
 | Reads Reddit | ✅ from your own IP, with a Reddit app ID, your login cookie or a real browser | ❌ blocked from cloud servers |
-| Whole Reddit threads | ✅ loads the hidden "more replies", up to about 4,000 comments | ❌ the first page only |
+| Whole Reddit threads | ✅ loads the hidden "more replies", up to about 4,000 comments (10 rounds through the browser) | ❌ the first page only |
 | Search and read in one service | ✅ | ❌ one or the other |
-| Sites read through their own APIs | ✅ nine, [listed above](#what-it-reads) | — |
+| Sites with a dedicated engine | ✅ nine, [listed above](#what-it-reads) | — |
 | Compact output | ✅ TOON, about 40% smaller than JSON | ❌ verbose JSON or cut-off text |
 | Runs on your machine | ✅ SearXNG + crawl4ai, no cloud account | ❌ often a hosted API |
 | Front-ends | MCP, Open WebUI, REST | MCP only, mostly |
@@ -160,7 +160,7 @@ omnifeed reads `OMNIFEED_`-prefixed environment variables. You usually **set onl
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg"/>
-  <img src="docs/assets/architecture.svg" width="100%" alt="Three front-ends (REST /search, MCP, Open WebUI /crawl) reach the searcher, which asks SearXNG with TinyFish as backup, and the engine registry, which sends each link to an engine for Reddit, Hacker News, X, GitHub, YouTube, Bluesky, Stack Exchange, Discourse or the App Store (each reads the site's own API), or renders any other page in crawl4ai's headless browser."/>
+  <img src="docs/assets/architecture.svg" width="100%" alt="Three front-ends (REST /search, MCP, Open WebUI /crawl) reach the searcher, which asks SearXNG with TinyFish as backup, and the engine registry, which sends each link to an engine for Reddit, Hacker News, X, GitHub, YouTube, Bluesky, Stack Exchange, Discourse or the App Store (mostly the site's API; Reddit and X fall back to crawl4ai), or renders any other page in crawl4ai's headless browser."/>
 </picture>
 
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Objects/Shield.png" width="22" height="22" /> Reddit access

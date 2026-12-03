@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" width="900" height="440" role="img" aria-labelledby="t d">
   <title id="t">omnifeed architecture</title>
-  <desc id="d">Three front-ends (REST /search, MCP over HTTP or stdio, Open WebUI /crawl) reach two cores. The searcher (web_search) asks SearXNG, with TinyFish as an optional backup. The engine registry (fetch_url) routes each URL to a dedicated engine for Reddit, Hacker News, X, GitHub, YouTube, Bluesky, Stack Exchange, Discourse or the App Store, which reads that site's own API, or to the generic engine, which renders the page in crawl4ai's headless browser.</desc>
+  <desc id="d">Three front-ends (REST /search, MCP over HTTP or stdio, Open WebUI /crawl) reach two cores. The searcher (web_search) asks SearXNG, with TinyFish as an optional backup. The engine registry (fetch_url) routes each URL to a dedicated engine for Reddit, Hacker News, X, GitHub, YouTube, Bluesky, Stack Exchange, Discourse or the App Store, which mostly reads that site's API (Reddit and X fall back to crawl4ai), or to the generic engine, which renders the page in crawl4ai's headless browser.</desc>
   <!-- Generated; architecture.svg is the other theme. Brand icons: Simple Icons 13.21.0
        (CC0 1.0, https://simpleicons.org), as in tagline.svg. The marks belong to
        their owners and only name the sites omnifeed reads. -->
@@ -86,11 +86,11 @@
   <text class="l" x="812.0" y="331">Any URL</text>
   <path class="flow" d="M600 182 L600 212" marker-end="url(#a)"/>
   <rect class="box" x="340" y="370" width="300" height="52" rx="8"/>
-  <text class="t" x="490.0" y="392.0">Each site's own API</text>
-  <text class="s" x="490.0" y="409.0">Reddit, HN, X, GitHub, YouTube, …</text>
+  <text class="t" x="490.0" y="392.0">Site APIs</text>
+  <text class="s" x="490.0" y="409.0">Reddit and X fall back to crawl4ai</text>
   <rect class="box" x="660" y="370" width="200" height="52" rx="8"/>
   <text class="t" x="760.0" y="392.0">crawl4ai</text>
   <text class="s" x="760.0" y="409.0">headless browser</text>
   <path class="flow" d="M490 340 L490 368" marker-end="url(#a)"/>
-  <path class="flow" d="M760 340 L760 368" marker-end="url(#a)"/>
+  <path class="flow" d="M812 340 L812 368" marker-end="url(#a)"/>
   </svg>

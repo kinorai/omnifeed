@@ -7,8 +7,8 @@ Re-run after adding an engine (add it to ENGINES). Icons come from tagline.svg.
 import re
 import sys
 
-root = sys.argv[1]
-tag = open(f"{root}/docs/assets/tagline.svg").read()
+root = sys.argv[1] if len(sys.argv) > 1 else "."
+tag = open(f"{root}/docs/assets/tagline.svg", encoding="utf-8").read()
 
 icons = {}
 for g in re.findall(r'<g class="item".*?</g>', tag, re.S):
@@ -16,10 +16,12 @@ for g in re.findall(r'<g class="item".*?</g>', tag, re.S):
     m = re.search(r'<path (fill="[^"]*"|class="mono") transform="[^"]*" d="([^"]*)"', g)
     if m:
         icons[title.split(" (")[0]] = (m.group(1), m.group(2))
-    else:  # the globe: a ring path centered on the circle
+    elif '<circle class="ring"' in g:  # the globe: a ring path centered on the circle
         gm = re.search(r'<circle class="ring" cx="([\d.]+)" cy="([\d.]+)"', g)
         pm = re.search(r'<path class="ring" d="([^"]*)"', g)
         icons["globe"] = (float(gm.group(1)), float(gm.group(2)), pm.group(1))
+    else:
+        sys.exit(f"tagline.svg: no icon path found for {title!r}")
 
 ENGINES = [
     ("Reddit", "Reddit"), ("Hacker News", "Hacker News"), ("X", "X"),
@@ -75,7 +77,7 @@ def render(theme):
     other = "architecture.svg" if theme == "dark" else "architecture-dark.svg"
     parts = [f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" role="img" aria-labelledby="t d">
   <title id="t">omnifeed architecture</title>
-  <desc id="d">Three front-ends (REST /search, MCP over HTTP or stdio, Open WebUI /crawl) reach two cores. The searcher (web_search) asks SearXNG, with TinyFish as an optional backup. The engine registry (fetch_url) routes each URL to a dedicated engine for Reddit, Hacker News, X, GitHub, YouTube, Bluesky, Stack Exchange, Discourse or the App Store, which reads that site's own API, or to the generic engine, which renders the page in crawl4ai's headless browser.</desc>
+  <desc id="d">Three front-ends (REST /search, MCP over HTTP or stdio, Open WebUI /crawl) reach two cores. The searcher (web_search) asks SearXNG, with TinyFish as an optional backup. The engine registry (fetch_url) routes each URL to a dedicated engine for Reddit, Hacker News, X, GitHub, YouTube, Bluesky, Stack Exchange, Discourse or the App Store, which mostly reads that site's API (Reddit and X fall back to crawl4ai), or to the generic engine, which renders the page in crawl4ai's headless browser.</desc>
   <!-- Generated; {other} is the other theme. Brand icons: Simple Icons 13.21.0
        (CC0 1.0, https://simpleicons.org), as in tagline.svg. The marks belong to
        their owners and only name the sites omnifeed reads. -->
@@ -134,14 +136,14 @@ def render(theme):
     parts.append(arrow(600, 182, 600, 212))
     # Upstreams
     parts += [
-        box(340, 370, 300, 52, "Each site's own API", "Reddit, HN, X, GitHub, YouTube, …"),
+        box(340, 370, 300, 52, "Site APIs", "Reddit and X fall back to crawl4ai"),
         box(660, 370, 200, 52, "crawl4ai", "headless browser"),
-        arrow(490, 340, 490, 368), arrow(760, 340, 760, 368),
+        arrow(490, 340, 490, 368), arrow(812, 340, 812, 368),
     ]
     parts.append("</svg>\n")
     return "\n  ".join(parts)
 
 
 for theme, name in (("light", "architecture.svg"), ("dark", "architecture-dark.svg")):
-    open(f"{root}/docs/assets/{name}", "w").write(render(theme))
+    open(f"{root}/docs/assets/{name}", "w", encoding="utf-8").write(render(theme))
 print("ok")
