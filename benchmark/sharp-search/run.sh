@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Benchmark omnifeed against sharp-search. omnifeed must already be up
+# (stacks up); this starts sharp-search in a locked-down Docker container on
+# 127.0.0.1:18080, runs bench.py, and removes the container on exit.
+#
+#   ./run.sh                 # all three sets: social, bot, search (~15 min)
+#   ./run.sh social search   # only some sets
+set -euo pipefail
+cd "$(dirname "$0")"
+
+IMAGE=ghcr.io/belluxx/sharp-search-mcp
+NAME=sharp-search-bench
+
+docker pull -q "$IMAGE" >/dev/null
+# Pin what we run to the digest just pulled, and print it so the report can
+# name the exact build.
+DIGEST="$(docker image inspect --format '{{index .RepoDigests 0}}' "$IMAGE")"
+echo "sharp-search image: $DIGEST"
+
+docker rm -f "$NAME" >/dev/null 2>&1 || true
+trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true' EXIT
+
+# Locked down: read-only root, no Linux capabilities, no privilege escalation,
+# memory, CPU and process caps, and the port bound to loopback only. It still
+# needs outbound internet to fetch pages; its own code refuses private IPs.
+docker run -d --name "$NAME" \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,size=256m \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --memory 512m --memory-swap 512m --cpus 2 --pids-limit 256 \
+  -p 127.0.0.1:18080:8080 \
+  "$DIGEST" --http >/dev/null
+
+printf 'waiting for sharp-search'
+for _ in $(seq 60); do
+  if curl -fs -o /dev/null -X POST -H 'content-type: application/json' \
+       -H 'accept: application/json, text/event-stream' \
+       -d '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bench","version":"1"}}}' \
+       http://127.0.0.1:18080/mcp; then
+    echo " ready"; break
+  fi
+  printf '.'; sleep 1
+done
+
+python3 -I bench.py "$@"
+docker stats --no-stream --format 'sharp-search memory at the end: {{.MemUsage}}' "$NAME"
