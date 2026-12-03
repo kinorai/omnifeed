@@ -40,6 +40,10 @@ SERVERS = {
     },
 }
 TIMEOUT = 120
+# A pass needs at least this much text: a page title alone can carry the
+# phrase (coles.com.au answered 72 chars, washingtonpost.com 110, and both
+# "passed" on their title in the first run, 2026-12-03).
+MIN_CHARS = 300
 
 # sharp-search's own test set (tests/bots.py, main, 2026-12-02): pages behind bot
 # detection, each with a phrase from the page's own content.
@@ -151,7 +155,9 @@ SOCIAL_PAGES = {
         ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "tell a lie and hurt you"),
     ],
     "Bluesky": [
-        ("https://bsky.app/profile/bsky.app", "/post/"),
+        # "post/" matches both a web post link (/post/…) and an AT URI
+        # (app.bsky.feed.post/…), the form omnifeed's engine returns.
+        ("https://bsky.app/profile/bsky.app", "post/"),
     ],
     "App Store": [
         ("https://apps.apple.com/us/app/instagram/id389801252", "Instagram"),
@@ -242,9 +248,10 @@ def run_fetches(pages, label, results, rid):
                 tool, make = SERVERS[server]["fetch"]
                 ok, text, took, err = call(server, tool, make(url), rid)
                 rid += 1
-                passed = ok and phrase.lower() in text.lower()
+                passed = ok and phrase.lower() in text.lower() and len(text) >= MIN_CHARS
                 if ok and not passed:
-                    err = "phrase missing: " + " ".join(text.split())[:160]
+                    why = "phrase missing" if phrase.lower() not in text.lower() else f"only {len(text)} chars"
+                    err = f"{why}: " + " ".join(text.split())[:160]
                 results.append({"set": label, "group": group, "server": server, "url": url,
                                 "pass": passed, "seconds": round(took, 2), "chars": len(text), "why": err})
                 print(f"  {label:<7} {group:<12} {server:<13} {'✓' if passed else '✗'} {took:5.1f}s {len(text):>7}c  {url[:70]}",
