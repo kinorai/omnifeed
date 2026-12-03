@@ -12,6 +12,7 @@ expected domain is in the top 5 results. Writes results.json and report.md here.
 
 import http.client
 import json
+import os
 import re
 import statistics
 import sys
@@ -27,6 +28,9 @@ SERVERS = {
         # omnifeed's SearXNG is paced at 10 searches / 90 s; past that it fails over
         # to TinyFish, which is metered. 10 s apart keeps the run off the paid backup.
         "search_gap": 10.0,
+        # omnifeed refuses unauthenticated MCP calls unless it runs with
+        # OMNIFEED_DEV_NO_AUTH; run.sh exports the key from omnifeed's .env.
+        "token": os.environ.get("OMNIFEED_API_KEY", ""),
     },
     "sharp-search": {
         "url": "http://127.0.0.1:18080/mcp",
@@ -178,13 +182,19 @@ SEARCHES = [
 # HTTP server rejects every later request that does not carry it.
 SESSIONS = {}
 
+# Both servers are on this machine: never send their requests (or the bearer
+# token) through an http_proxy the shell may have set.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
 
 def post(server, payload):
     headers = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
     if server in SESSIONS:
         headers["mcp-session-id"] = SESSIONS[server]
+    if SERVERS[server].get("token"):
+        headers["authorization"] = "Bearer " + SERVERS[server]["token"]
     req = urllib.request.Request(SERVERS[server]["url"], data=json.dumps(payload).encode(), headers=headers)
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+    with OPENER.open(req, timeout=TIMEOUT) as resp:
         sid = resp.headers.get("mcp-session-id")
         if sid:
             SESSIONS[server] = sid

@@ -47,5 +47,15 @@ if [ -z "$ready" ]; then
   exit 1
 fi
 
+# omnifeed's MCP key: the shell's OMNIFEED_API_KEY, else the line in omnifeed's
+# .env (the same file scripts/container reads). Not printed.
+if [ -z "${OMNIFEED_API_KEY:-}" ] && [ -f ../../.env ]; then
+  OMNIFEED_API_KEY="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}OMNIFEED_API_KEY[[:space:]]*=[[:space:]]*//p' ../../.env | tail -1)"
+  OMNIFEED_API_KEY="${OMNIFEED_API_KEY%\"}"; OMNIFEED_API_KEY="${OMNIFEED_API_KEY#\"}"
+  OMNIFEED_API_KEY="${OMNIFEED_API_KEY%\'}"; OMNIFEED_API_KEY="${OMNIFEED_API_KEY#\'}"
+fi
+export OMNIFEED_API_KEY="${OMNIFEED_API_KEY:-}"
+[ -n "$OMNIFEED_API_KEY" ] || echo "no OMNIFEED_API_KEY in the shell or ../../.env: omnifeed calls go unauthenticated"
+
 python3 -I bench.py "$@"
 docker stats --no-stream --format 'sharp-search memory at the end: {{.MemUsage}}' "$NAME"
