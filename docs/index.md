@@ -3,13 +3,15 @@
 `omnifeed` lets an AI agent search the web and read the results, on self-hosted
 [SearXNG](https://github.com/searxng/searxng) and [crawl4ai](https://github.com/unclecode/crawl4ai).
 Its Reddit engine returns full comment trees as [TOON](https://github.com/toon-format/toon).
+Hacker News, GitHub, Bluesky, Discourse, Stack Exchange, X/Twitter, YouTube and App Store
+links get dedicated engines too; every other URL goes through crawl4ai.
 
 Install and quick start are in the [README](https://github.com/kinorai/omnifeed#readme).
 
 ## Guides
 
 - [Configuration](configuration.md): every `OMNIFEED_` variable, content-size controls, Reddit
-  size limits and Prometheus metrics.
+  size limits, the X/Twitter engine and Prometheus metrics.
 - [omnifeed on Apple `container` (macOS)](apple-container.md): run the stack on Apple's native
   container runtime instead of Docker.
 - [Rate limits](rate-limits.md): how many searches and fetches the upstream engines and sites

@@ -989,7 +989,7 @@ func upstreamReachable(client *http.Client, endpoint string) observability.Depen
 // With Redis, a startup probe (and any later permission error) falls back to
 // that LRU when the Redis user may not write the cache prefix.
 // threadEngines get OMNIFEED_CACHE_TTL_THREADS; everything else (the generic
-// page fallback) gets OMNIFEED_CACHE_TTL_PAGES.
+// page fallback, App Store, YouTube) gets OMNIFEED_CACHE_TTL_PAGES.
 func fetchCache(cfg config.Config, registry *engine.Registry, rdb redis.UniversalClient,
 	metrics *observability.Metrics, logger *slog.Logger, threadEngines ...domain.Engine) *fetchcache.Cache {
 	engineTTL := make(map[string]time.Duration, len(threadEngines))

@@ -20,12 +20,12 @@
 omnifeed gives an AI agent the full research loop, <b>search → URLs → content</b>, on self-hosted
 <a href="https://github.com/searxng/searxng">SearXNG</a> and <a href="https://github.com/unclecode/crawl4ai">crawl4ai</a>.
 Its <b>Reddit engine</b> returns full comment trees as <a href="https://github.com/toon-format/toon">TOON</a>,
-lossless and about 40% fewer tokens than JSON, with <b>no Reddit API key</b>. Hacker News, GitHub, Bluesky, Discourse, Stack Exchange and X/Twitter
-get their own engines too.
+lossless and about 40% fewer tokens than JSON, with <b>no Reddit API key</b>. Hacker News, GitHub, Bluesky, Discourse, Stack Exchange, X/Twitter,
+YouTube and the App Store get their own engines too.
 </p>
 
 - **`web_search`** queries SearXNG (Google, Bing, DDG, Reddit included) and returns ranked URLs with titles and snippets. Pass `site` to scope results to one hostname. Naming the site in the query text fails, because engines read it as a topic word. With `OMNIFEED_TINYFISH_API_KEY` set, [TinyFish](https://www.tinyfish.ai/search) backs SearXNG up when a search fails, comes back empty or thin, or runs without Google ([search failover](docs/configuration.md#search-failover)).
-- **`fetch_url`** returns any URL as clean markdown through crawl4ai. Dedicated engines return TOON instead: Reddit threads and `/r/{sub}` listings through a real browser (listings honor the URL's `?t=` and `?limit=`), plus Hacker News, GitHub issues and pull requests, Bluesky posts and profiles, Discourse topics, and Stack Exchange questions (Stack Overflow, Super User, Server Fault, Ask Ubuntu, MathOverflow and every `*.stackexchange.com` site, with answers by votes and the accepted one marked) from their public APIs. The GitHub engine also returns compact markdown for repository roots (metadata, latest release, README), files, directories, releases, commits, gists and, with a token, discussions. YouTube video links (`watch?v=`, `youtu.be`, shorts, live) return markdown with the details, the description and the transcript in one timestamped paragraph per minute. App Store app pages (`apps.apple.com/…/id…`) return markdown with the listing, what's new, the description and the latest 50 written reviews, from Apple's catalog API. X/Twitter post links (`x.com`, `twitter.com`, the fxtwitter/vxtwitter mirrors and `t.co`) return markdown with the full text, quote, media alt text, community note, poll, the author's thread and top replies, read from FxTwitter with syndication, vxTwitter and crawl4ai as fallbacks. With an RSSHub instance (`OMNIFEED_TWITTER_RSSHUB_URL`), `x.com/home`, `x.com/home?f=following`, profiles and `x.com/search?q=` (X operators included) return the listed posts with their counts.
+- **`fetch_url`** returns any URL as clean markdown through crawl4ai. Dedicated engines return TOON instead: Reddit threads and `/r/{sub}` listings, read with an OAuth client ID or a session cookie when one is set and through a real browser otherwise (listings honor the URL's `?t=` and `?limit=`), plus Hacker News, GitHub issues and pull requests, Bluesky posts and profiles, Discourse topics, and Stack Exchange questions (Stack Overflow, Super User, Server Fault, Ask Ubuntu, MathOverflow and every `*.stackexchange.com` site, with answers by votes and the accepted one marked) from their public APIs. The GitHub engine also returns compact markdown for repository roots (metadata, latest release, README), files, directories, releases, commits, gists and, with a token, discussions. YouTube video links (`watch?v=`, `youtu.be`, shorts, live, embed) return markdown with the details, the description and the transcript in one timestamped paragraph per minute. App Store app pages (`apps.apple.com/…/id…`) return markdown with the listing, what's new, the description and up to the 50 latest written reviews, from Apple's catalog API and customer-reviews feed. X/Twitter post links (`x.com`, `twitter.com`, the fxtwitter/vxtwitter mirrors and `t.co`) return markdown with the full text, quote, media alt text, community note, poll, the author's thread and top replies, read from FxTwitter with syndication, vxTwitter and crawl4ai as fallbacks. With an RSSHub instance (`OMNIFEED_TWITTER_RSSHUB_URL`), `x.com/home`, `x.com/home?f=following`, profiles and `x.com/search?q=` (X operators included) return the listed posts with their counts. Without one, those URLs return an error that points to `web_search` with `site='x.com'`.
 
 <img src="https://user-images.githubusercontent.com/74038190/212284100-561aa473-3905-4a80-b561-0d28506553ee.gif" width="100%">
 
@@ -33,11 +33,12 @@ get their own engines too.
 
 | | omnifeed | Cloud web MCPs and other Reddit MCPs |
 |---|---|---|
-| Works on Reddit | ✅ your residential IP + real browser | ❌ datacenter IPs get 403 |
+| Works on Reddit | ✅ your own IP, with an OAuth client ID, a session cookie or a real browser | ❌ datacenter IPs get 403 |
 | Search and crawl in one self-hosted service | ✅ SearXNG + crawl4ai | ❌ search-only or crawl-only |
-| Full comment tree (`/api/morechildren` expansion) | ✅ up to 40 rounds, about 4k comments | ❌ |
+| Full comment tree (`/api/morechildren` expansion) | ✅ up to 40 rounds, about 4k comments (10 "more replies" requests through the browser) | ❌ |
 | Token-efficient output | ✅ TOON, about 40% smaller than JSON | ❌ verbose JSON or truncated bodies |
-| Generic crawl for non-Reddit URLs | ✅ via crawl4ai | ❌ |
+| Dedicated engines beyond Reddit | ✅ Hacker News, GitHub, Bluesky, Discourse, Stack Exchange, X/Twitter, YouTube, App Store | — |
+| Generic crawl for every other URL | ✅ via crawl4ai | ❌ |
 | Front-ends | MCP, Open WebUI, REST | MCP only, mostly |
 
 <img src="https://user-images.githubusercontent.com/74038190/212284100-561aa473-3905-4a80-b561-0d28506553ee.gif" width="100%">
@@ -145,27 +146,40 @@ flowchart TB
 
   owt e5@--> reg["Engine Registry"]
   mcp -- crawl tools --> reg
-  sat e6@--> searcher["Searcher<br/>(SearXNG)"]
+  sat e6@--> searcher["Searcher<br/>(SearXNG, TinyFish backup)"]
   mcp -- search tool --> searcher
 
   reg e7@--> reddit["Reddit engine<br/>(TOON)"]
   reg e12@--> hn["Hacker News engine<br/>(TOON)"]
   reg e14@--> gh["GitHub engine<br/>(TOON + markdown)"]
   reg e16@--> disc["Discourse engine<br/>(TOON)"]
+  reg e18@--> bsky["Bluesky engine<br/>(TOON)"]
+  reg e19@--> se["Stack Exchange engine<br/>(TOON)"]
+  reg e20@--> tw["X/Twitter engine<br/>(markdown)"]
+  reg e21@--> yt["YouTube engine<br/>(markdown)"]
+  reg e22@--> app["App Store engine<br/>(markdown)"]
   reg e8@--> generic["Generic fallback<br/>(markdown)"]
   reddit e9@--> c4["crawl4ai upstream<br/>(headless browser)"]
   generic e10@--> c4
   hn e13@--> algolia["Algolia HN API<br/>(hn.algolia.com)"]
   gh e15@--> ghapi["GitHub REST + GraphQL API<br/>(api.github.com)"]
   disc e17@--> discapi["Discourse topic JSON<br/>(allowlisted forums)"]
+  reddit e23@--> redditapi["Reddit JSON<br/>(client ID or session cookie)"]
+  bsky e24@--> bskyapi["Bluesky AppView<br/>(public.api.bsky.app)"]
+  se e25@--> seapi["Stack Exchange API<br/>(api.stackexchange.com)"]
+  tw e26@--> twapi["FxTwitter, syndication, vxTwitter<br/>(RSSHub for timelines)"]
+  tw e27@--> c4
+  yt e28@--> ytapi["YouTube player + captions<br/>(www.youtube.com)"]
+  app e29@--> appapi["Apple catalog + reviews feed<br/>(itunes.apple.com)"]
   searcher e11@--> sx["SearXNG upstream<br/>(Google / Bing / DDG)"]
+  searcher e30@--> tf["TinyFish Search API<br/>(api.search.tinyfish.ai)"]
 
   classDef box fill:#161b22,stroke:#30363d,stroke-width:1px,color:#e6edf3;
   classDef accent fill:#0d1117,stroke:#FF4500,stroke-width:2px,color:#ffd9b3;
   classDef animate stroke:#FF4500,stroke-width:2px,stroke-dasharray:10 6,stroke-dashoffset:900,animation:dash 14s linear infinite;
   class crawl,search,mcpStdio,mcpHTTP,owt,sat box;
-  class mcp,reg,searcher,reddit,hn,gh,disc,generic,c4,sx,algolia,ghapi,discapi accent;
-  class e1,e2,e3,e4,e5,e6,e7,e8,e9,e10,e11,e12,e13,e14,e15,e16,e17 animate;
+  class mcp,reg,searcher,reddit,hn,gh,disc,bsky,se,tw,yt,app,generic,c4,sx,tf,algolia,ghapi,discapi,redditapi,bskyapi,seapi,twapi,ytapi,appapi accent;
+  class e1,e2,e3,e4,e5,e6,e7,e8,e9,e10,e11,e12,e13,e14,e15,e16,e17,e18,e19,e20,e21,e22,e23,e24,e25,e26,e27,e28,e29,e30 animate;
 ```
 
 ### <img src="https://raw.githubusercontent.com/Tarikul-Islam-Anik/Animated-Fluent-Emojis/master/Emojis/Objects/Shield.png" width="22" height="22" /> Reddit access

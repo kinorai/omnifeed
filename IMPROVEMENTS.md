@@ -3,6 +3,15 @@
 Derived from [`BENCHMARK_RESULTS_2026-06-25.md`](./benchmark/results/BENCHMARK_RESULTS_2026-06-25.md) plus the server-side telemetry captured during that run
 (omnifeed/crawl4ai logs + Prometheus `/metrics`). Every item is tied to concrete evidence and a code location.
 
+> **Status (checked against the code on 2026-12-03): all eight items shipped.** This is a historical plan: the
+> problems below describe omnifeed as of 2026-06-25, and the file:line references point at that version. Links are kept
+> (`OMNIFEED_CRAWL4AI_KEEP_LINKS`, default `true`); anti-bot 500s are not retried (`RetryConfig.RetryableStatus`); PDFs go
+> through crawl4ai's PDF strategy in the generic engine instead of a separate engine; `internal/engine/hackernews` reads
+> Algolia (and HN's Firebase API for the front page's order); the Reddit engine claims `/r/{sub}` listings;
+> `OMNIFEED_CRAWL4AI_PRUNE_THRESHOLD` and `OMNIFEED_CRAWL4AI_EXCLUDED_SELECTOR` tune the generic markdown;
+> `searxng/settings.yml` disables wikidata, wikipedia, ahmia and torch; and `omnifeed_request_attempts_total` counts
+> attempts. New `OMNIFEED_*` knobs are now documented in the `docs/configuration.md` table, not the README.
+
 omnifeed already *wins the matchup that matters* — it reaches Reddit, Stack Exchange, X, npm, and SPAs that the native
 stack is blocked from. These improvements target the places where it lost or burned time, almost all of which are small,
 localized changes.
