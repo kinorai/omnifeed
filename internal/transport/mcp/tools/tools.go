@@ -32,23 +32,42 @@ const defaultSearchLimit = 10
 // client is willing to render.
 const MaxFetchChars = 500000
 
+// xTimelinesOn and xTimelinesOff are the fetch_url description's X timeline
+// sentence: the model cannot tell whether this server has an RSSHub, so the
+// description says which, instead of promising an X search that answers
+// errNoRSSHub.
+const (
+	xTimelinesOn = "X search works: x.com/search?q=... runs an X search, operators included (from:, since:, until:, " +
+		"min_faves:), newest first and not relevance-ranked, so add min_faves: or from: to cut noise. x.com/{handle} lists a " +
+		"profile's recent posts; x.com/home (For you) and x.com/home?f=following (Following) are the server account's own " +
+		"feed. Each post comes with its counts; counts_missing marks one whose counts could not load. "
+	xTimelinesOff = "X search, profiles and timelines are not available on this server: for an X search, use web_search " +
+		"with site='x.com', then fetch the posts it finds. "
+)
+
 // FetchURL returns the `fetch_url` tool: URL → LLM-friendly content via the
-// engine registry (Reddit engine for reddit.com, Hacker News engine for
-// news.ycombinator.com, Twitter engine for X posts and timelines, crawl4ai fallback for the
-// rest).
+// engine registry (a dedicated engine per supported site, crawl4ai fallback
+// for the rest).
 // defaultMaxChars caps markdown content when the caller omits `max_chars`
-// (0 = unlimited); it comes from OMNIFEED_FETCH_MAX_CHARS.
-func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observability.Metrics, defaultMaxChars int) mcp.Tool {
+// (0 = unlimited); it comes from OMNIFEED_FETCH_MAX_CHARS. xTimelines is
+// whether the Twitter engine has an RSSHub, so X search and profiles work.
+func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observability.Metrics, defaultMaxChars int, xTimelines bool) mcp.Tool {
+	xSentence := xTimelinesOff
+	if xTimelines {
+		xSentence = xTimelinesOn
+	}
 	return mcp.Tool{
 		Name: "fetch_url",
 		Description: "Fetch any URL and return LLM-friendly content. You MUST use it for Reddit and Hacker News URLs. " +
+			"These sites are read through their own APIs, not a browser: Reddit and Hacker News threads, GitHub (repos, " +
+			"issues, pull requests, files, releases, commits), Stack Exchange questions with their answers, Bluesky posts " +
+			"and profiles, Discourse topics, YouTube videos (details and the full transcript), App Store app pages (listing " +
+			"and reviews) and X/Twitter. Every other URL is rendered by a headless browser as markdown. " +
 			"X/Twitter post links (x.com, twitter.com, fxtwitter/fixupx/vxtwitter/fixvx, t.co) return the full post with " +
-			"its quote, media alt text, community note, the author's thread and top replies. " +
-			"X timelines need the server's RSSHub: x.com/home (For you) and x.com/home?f=following (Following) are its " +
-			"account's own feed; x.com/{handle} lists a profile's recent posts; x.com/search?q=... runs an X search, " +
-			"operators included (from:, since:, until:, min_faves:). Each post comes with its counts; counts_missing marks one whose counts could not load. " +
-			"Successful results are cached briefly (threads ~10 min, pages ~30 min; _meta.cache is hit or miss, _meta.cached_at " +
-			"says when it was fetched), so re-reading a URL is free — pass no_cache=true only when you need content newer than that. " +
+			"its quote, media alt text, community note, the author's thread and top replies. " + xSentence +
+			"Successful results are cached briefly (API reads ~10 min, browser-rendered pages ~30 min; _meta.cache is hit " +
+			"or miss, _meta.cached_at says when it was fetched), so re-reading a URL is free — pass no_cache=true only when " +
+			"you need content newer than that. " +
 			"A Reddit thread whose reply expansion was cut short is flagged _meta.partial with a 'note:' first line.",
 		// Read-only and open-world: fetches external pages without mutating
 		// anything, so clients can auto-approve it.
@@ -73,16 +92,20 @@ func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observabi
 				},
 				"format": map[string]any{
 					"type": "string",
-					"description": "Output format for Reddit ('toon' default, token-efficient) and X/Twitter posts (markdown unless this is passed); 'toon' or 'json', other engines ignore the value. " +
-						"Setting it at all means you parse the reply: if a dedicated engine (Reddit, Hacker News, …) fails, you get " +
-						"its error instead of a generic page render. Without it, a failed engine falls back to the generic render, " +
-						"marked by _meta fallback_from/fallback_reason and a note on the first line — except after a block or " +
-						"rate limit from Reddit or a Discourse forum, which returns the error.",
+					"description": "'toon' or 'json'. It picks the output of Reddit ('toon' by default, token-efficient) and of " +
+						"X/Twitter posts and timelines (markdown unless this is passed); other sites keep their own format. " +
+						"It also changes what a failure returns, on every site: with format set, a failed dedicated engine " +
+						"returns its error. Without it, the URL is rendered by the browser instead, marked by _meta " +
+						"fallback_from/fallback_reason and a note on the first line — except after a block or rate limit from " +
+						"Reddit or a Discourse forum, which returns the error.",
 					"enum": []string{"toon", "json"},
 				},
 				"expand": map[string]any{
-					"type":        "integer",
-					"description": "Reddit only (ignored elsewhere): number of /api/morechildren expansion rounds (0-40). 0 turns expansion off.",
+					"type": "integer",
+					"description": "Reddit only (ignored elsewhere): how far to expand collapsed reply branches; 0 turns expansion " +
+						"off. Read through Reddit's API, it is the number of /api/morechildren rounds (up to " +
+						strconv.Itoa(reddit.MaxExpansionRounds) + ", about 100 comments each); read through the browser, the " +
+						"number of \"more replies\" clicks (up to 10). Each round or click spends Reddit's tight rate budget.",
 				},
 				"limit": map[string]any{
 					"type": "integer",
@@ -124,7 +147,8 @@ func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observabi
 				},
 				"max_chars": map[string]any{
 					"type": "integer",
-					"description": "Markdown content only (ignored for Reddit/Hacker News TOON or JSON): max characters to return, up to " +
+					"description": "Markdown output only (ignored for TOON and JSON output, which is bounded by the comment caps " +
+						"instead): max characters to return, up to " +
 						strconv.Itoa(MaxFetchChars) + ". 0 or omitted uses the server default (" + strconv.Itoa(defaultMaxChars) +
 						", 0 = unlimited). When content is cut, the reply ends with a marker giving the offset to resume from.",
 					"minimum": 0,
@@ -264,8 +288,10 @@ func sized(doc domain.Document, maxChars, startChar int) mcp.ToolResult {
 // returned URL — reddit.com hits come back as full TOON comment trees.
 func WebSearch(searcher domain.Searcher, maxResults int, metrics *observability.Metrics) mcp.Tool {
 	return mcp.Tool{
-		Name:        "web_search",
-		Description: "Search the whole web and return result URLs with titles and snippets. You MUST use it for Reddit and Hacker News. Follow up with `fetch_url` to read a result.",
+		Name: "web_search",
+		Description: "Search the whole web and return result URLs with titles and snippets. You MUST use it for Reddit " +
+			"and Hacker News. Follow up with `fetch_url` to read a result: a snippet is not the page. Searches share a " +
+			"tight cluster-wide budget, so spend them on distinct angles, never on rephrasings.",
 		// Read-only and open-world (see fetch_url).
 		Annotations: map[string]any{
 			"readOnlyHint":  true,
@@ -276,8 +302,10 @@ func WebSearch(searcher domain.Searcher, maxResults int, metrics *observability.
 			"required": []string{"query"},
 			"properties": map[string]any{
 				"query": map[string]any{
-					"type":        "string",
-					"description": "Search query.",
+					"type": "string",
+					"description": "Search query: 3-8 plain keywords, at most one quoted phrase. Operators (OR, site:, " +
+						"X's from: or min_faves:) often make it come back empty; use the site parameter instead. An empty [] means " +
+						"retry once with fewer words, not that nothing exists.",
 				},
 				"limit": map[string]any{
 					"type":        "integer",
@@ -295,9 +323,10 @@ func WebSearch(searcher domain.Searcher, maxResults int, metrics *observability.
 				"site": map[string]any{
 					"type": "string",
 					"description": "Restrict results to one site, as a bare hostname ('reddit.com', 'news.ycombinator.com', " +
-						"'forums.plex.tv'). Use this instead of naming the site in the query text: 'reddit kubernetes plex' " +
-						"returns Reddit's homepage and its Wikipedia page, while site='reddit.com' with query 'kubernetes plex' " +
-						"returns threads.",
+						"'forums.plex.tv', 'x.com'). Use this instead of naming the site in the query text: 'reddit kubernetes " +
+						"plex' returns Reddit's homepage and its Wikipedia page, while site='reddit.com' with query 'kubernetes " +
+						"plex' returns threads. site='x.com' finds the relevant X posts, articles and accounts across months, " +
+						"where an X search lists only the newest posts.",
 				},
 			},
 		},

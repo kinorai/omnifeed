@@ -17,7 +17,7 @@ import (
 // the schema or no caller can pass it.
 func TestFetchURL_NoCacheArg(t *testing.T) {
 	var got domain.EngineOptions
-	tool := FetchURL(engine.New().Fallback(optsCapturingEngine{got: &got}), reddit.Options{}, nil, 0)
+	tool := FetchURL(engine.New().Fallback(optsCapturingEngine{got: &got}), reddit.Options{}, nil, 0, false)
 
 	if _, err := tool.Handle(context.Background(), map[string]any{"url": "https://example.com/"}); err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestFetchURL_CachedPagingIsOneFetch(t *testing.T) {
 		Backend:    fetchcache.NewMemory(fetchcache.MemoryConfig{MaxBytes: 1 << 20}),
 		DefaultTTL: time.Minute,
 	})
-	tool := FetchURL(cache, reddit.Options{}, nil, 0)
+	tool := FetchURL(cache, reddit.Options{}, nil, 0, false)
 
 	first, err := tool.Handle(context.Background(), map[string]any{"url": "https://example.com/long", "max_chars": float64(30)})
 	if err != nil {

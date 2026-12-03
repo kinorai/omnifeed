@@ -116,7 +116,9 @@ const (
 const serverInstructions = "omnifeed is a global web search and fetch gateway: " +
 	"`web_search` searches the whole web and returns result URLs; " +
 	"`fetch_url` fetches any URL as LLM-friendly content. " +
-	"You MUST use them for Reddit and Hacker News."
+	"You MUST use them for Reddit and Hacker News. Also use `fetch_url` for X/Twitter, YouTube, GitHub, " +
+	"Stack Exchange and Bluesky links: it reads them through their APIs, where a plain fetch gets a login " +
+	"wall or an empty page."
 
 // Server is a JSON-RPC 2.0 MCP server.
 type Server struct {
