@@ -4,11 +4,14 @@ omnifeed reads `OMNIFEED_`-prefixed environment variables. You usually **set onl
 `OMNIFEED_API_KEY`, `OMNIFEED_CRAWL4AI_URL` and, for search, `OMNIFEED_SEARXNG_URL`.
 
 The **binary** reads every variable below. The Apple `container` launcher has a few
-`OMNIFEED_` variables of its own, for container names, host ports and images, which
-the binary never sees, and `RSSHUB_TWITTER_AUTH_TOKEN`, which starts an RSSHub for the
-X timelines. They are in [apple-container.md](apple-container.md).
+variables of its own, which the binary never sees: container names, host ports, images,
+and the X `auth_token` (`RSSHUB_TWITTER_AUTH_TOKEN` or `RSSHUB_TWITTER_AUTH_TOKEN_COMMAND`)
+that starts an RSSHub for the X timelines. They are in [apple-container.md](apple-container.md).
 
-**Egress.** Reddit and the generic fallback reach the web through crawl4ai. Eight
+**Egress.** Reddit's `browser` method and the generic fallback reach the web through
+crawl4ai. Reddit's `client_id` and `session` methods call `oauth.reddit.com` and
+`www.reddit.com` directly, and TinyFish search, when its key is set, calls
+`OMNIFEED_TINYFISH_URL`. Eight
 engines call their upstream directly: YouTube reads `www.youtube.com`, the App Store reads `itunes.apple.com`, Hacker News reads `hn.algolia.com` (and
 `hacker-news.firebaseio.com` for the front page's order, best effort), GitHub reads
 `api.github.com`, Bluesky reads `public.api.bsky.app`, Discourse reads each host in
@@ -244,8 +247,8 @@ Caps never reorder output. Comments stay in HN's order, and breadth-first select
 ## Dedicated-engine fallback
 
 When a dedicated engine (Reddit, Hacker News, GitHub, Discourse, Bluesky, Stack Exchange,
-the App Store, YouTube, X/Twitter) fails, the generic browser engine renders the same URL
-instead, with three exceptions:
+the App Store, X/Twitter) fails, the generic browser engine renders the same URL
+instead, with three exceptions. YouTube never falls back (see the third):
 
 - **The caller passed `format`** (`json` or `toon`, on `fetch_url` or
   `POST /crawl`). Passing it means the caller parses the reply, so it gets the
@@ -502,8 +505,10 @@ Suggested client timeouts:
 - **Generic pages: at least 200 s.** Most pages take seconds, but a slow page
   with a retry can take two crawl4ai calls.
 - **Hacker News, GitHub, Discourse, Bluesky, Stack Exchange, App Store: at least 45 s.**
-- **YouTube: longer than its 45 s budget.**
-- **X/Twitter: as for generic pages**, since a post's last step is a crawl4ai call.
+- **YouTube: at least 60 s.**
+- **X/Twitter posts: as for generic pages**, since a post's last step is a crawl4ai call.
+- **X/Twitter timelines: at least 10 min.** A timeline has no overall cap, and each
+  wave of four posts can take as long as a generic page.
 - **web_search / `POST /search`: at least 75 s.**
 
 The loader (`/crawl`, `/search`) and MCP listeners stop writing a response after
