@@ -10,16 +10,17 @@ git clone https://github.com/kinorai/omnifeed.git && cd omnifeed
 
 You get the same stack as `docker compose up`, SearXNG, crawl4ai and omnifeed, **tokenless
 out of the box**. omnifeed serves `/crawl` and `/search` on `http://localhost:8080`, MCP on
-`:8081/mcp`, and health and metrics on `:9090`.
+`:8081/mcp`, and health and metrics on `:9090`. With an X `auth_token` set, `up` also
+starts RSSHub for the X timelines ([below](#x-timelines-through-rsshub-optional)).
 
 | Command | Does |
 |---|---|
 | `./scripts/container up` | start the stack (`make container-up`) |
 | `./scripts/container down` | stop and remove it (`make container-down`) |
 | `./scripts/container status` | show state, IP and health |
-| `./scripts/container logs [svc] [-f]` | tail logs for `omnifeed`, `searxng` or `crawl4ai` |
+| `./scripts/container logs [svc] [-f]` | tail logs for `omnifeed`, `searxng`, `crawl4ai` or `rsshub` |
 | `./scripts/container exec <svc> [cmd…]` | run a command in one service, `sh` by default |
-| `./scripts/container stats` | live CPU and memory of the three containers |
+| `./scripts/container stats` | live CPU and memory of the running containers |
 | `./scripts/container restart` | recreate the stack |
 | `./scripts/container update` | pull newer images, then recreate |
 | `./scripts/container build` | build omnifeed from local source, then start |
@@ -46,7 +47,7 @@ shell script. `#` starts a whole-line comment, one layer of surrounding quotes i
 stripped, and a `#` after a value stays in the value. An exported shell variable
 overrides the file, so `GOOGLE_CSE_CX=… ./scripts/container up` changes one run.
 `.gitignore` covers `.env`. `up` reads only `OMNIFEED_*`, `SEARXNG_*`, `CRAWL4AI_*`,
-`BRAVEAPI_*` and `GOOGLE_CSE_*` names from it, so a stray line can't rewrite `PATH`.
+`BRAVEAPI_*`, `GOOGLE_CSE_*` and `RSSHUB_*` names from it, so a stray line can't rewrite `PATH`.
 
 `scripts/container` reads most of these itself. It passes any `OMNIFEED_*` name it
 doesn't recognize to the binary, so the variables in
@@ -57,11 +58,38 @@ OMNIFEED_SEARCH_AUDIT=full        # per-search audit log, with each engine's own
 OMNIFEED_REDDIT_MAX_COMMENTS=500
 ```
 
-`up` ignores four names because it derives them from the containers it starts:
-`OMNIFEED_CRAWL4AI_URL`, `OMNIFEED_CRAWL4AI_TOKEN`, `OMNIFEED_SEARXNG_URL` and
-`OMNIFEED_DEV_NO_AUTH`. Set `OMNIFEED_API_KEY` to turn auth on, because the key wins
-over the dev opt-out. `OMNIFEED_LOG_LEVEL` defaults to `info` and `OMNIFEED_LOG_FORMAT`
+`up` ignores three names because it derives them from the containers it starts:
+`OMNIFEED_CRAWL4AI_URL`, `OMNIFEED_CRAWL4AI_TOKEN` and `OMNIFEED_SEARXNG_URL`, plus
+`OMNIFEED_TWITTER_RSSHUB_URL` and `OMNIFEED_TWITTER_RSSHUB_KEY` when it starts RSSHub.
+It also sets `OMNIFEED_DEV_NO_AUTH=true`. Set `OMNIFEED_API_KEY` to turn auth on, because
+the key wins over the dev opt-out. `OMNIFEED_LOG_LEVEL` defaults to `info` and `OMNIFEED_LOG_FORMAT`
 to `json`, and your values override both.
+
+## X timelines through RSSHub (optional)
+
+The X home and following timelines, profiles and `x.com/search?q=` come from RSSHub
+alone ([configuration.md](configuration.md#twitterx-timelines)), and RSSHub reads X with
+the `auth_token` cookie of a logged-in X account. Use a second account: X can lock the
+one RSSHub runs on, and the cookie is that account's whole session. Put the cookie in
+`.env` as `RSSHUB_TWITTER_AUTH_TOKEN`, or set `RSSHUB_TWITTER_AUTH_TOKEN_COMMAND` to a
+command that prints it:
+
+```bash
+export RSSHUB_TWITTER_AUTH_TOKEN_COMMAND="security find-generic-password -s omnifeed-x-auth-token -w"  # macOS Keychain
+```
+
+`up` then starts an `rsshub` container (`RSSHUB_IMAGE`, default
+`diygod/rsshub:2026-11-24`) with a fresh `ACCESS_KEY`, and passes its address and key
+to omnifeed as `OMNIFEED_TWITTER_RSSHUB_URL` and `OMNIFEED_TWITTER_RSSHUB_KEY`. The
+cookie goes in through a mode-`600` env file deleted right after, so it never reaches
+an argument list or a log. `RSSHUB_TWITTER_AUTH_TOKEN` wins over the command. The
+container is recreated on every `up`, and `update` pulls its image only when one of
+the two is set.
+
+With neither set, `up` starts no RSSHub, and every X timeline URL answers an error that
+sends the model to `web_search` with `site='x.com'`; single X posts still work. Your own
+`OMNIFEED_TWITTER_RSSHUB_URL` and `OMNIFEED_TWITTER_RSSHUB_KEY`, for an RSSHub
+elsewhere, reach omnifeed in that case.
 
 ## A second stack on the same Mac (optional)
 
@@ -82,7 +110,7 @@ OMNIFEED_CRAWL4AI_PORT=21235 \
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OMNIFEED_PREFIX` | _(empty)_ | Prefix for all three container names: `dev-` gives `dev-searxng`, and so on |
+| `OMNIFEED_PREFIX` | _(empty)_ | Prefix for every container name: `dev-` gives `dev-searxng`, and so on |
 | `OMNIFEED_PORT_HTTP` | `8080` | Host port for `/crawl` and `/search` |
 | `OMNIFEED_PORT_MCP` | `8081` | Host port for MCP HTTP/SSE |
 | `OMNIFEED_PORT_METRICS` | `9090` | Host port for `/metrics`, `/livez`, `/readyz` |
@@ -160,3 +188,14 @@ anything else without forking. The Brave key injection still applies to your fil
 ```bash
 export SEARXNG_SETTINGS=/path/to/my-searxng-settings.yml
 ```
+
+## Images and resources (optional)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OMNIFEED_IMAGE` | `kinorai/omnifeed:latest` | omnifeed image |
+| `SEARXNG_IMAGE` | `searxng/searxng:2026.8.22-9fea41204` | SearXNG image |
+| `CRAWL4AI_IMAGE` | `unclecode/crawl4ai:0.9.5` | crawl4ai image |
+| `RSSHUB_IMAGE` | `diygod/rsshub:2026-11-24` | RSSHub image, used only with an X `auth_token` |
+| `OMNIFEED_PLATFORM` | `linux/arm64` | `--platform` for every container, so a tag without that platform fails fast |
+| `OMNIFEED_CRAWL4AI_MEMORY` | `4G` | Memory limit of the crawl4ai container |

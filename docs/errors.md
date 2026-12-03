@@ -8,7 +8,7 @@ message is for humans and changes wording between releases.
 
 | Code | Meaning | Retryable | What to do |
 | --- | --- | --- | --- |
-| `rate_limited` | The site (or an API it sits behind) answered HTTP 429. | yes | Back off, then retry (no `retry_after_s`: the upstream's `Retry-After` is not forwarded). |
+| `rate_limited` | The site (or an API it sits behind) answered HTTP 429. | yes | Back off, then retry. Only the Reddit engine forwards Reddit's own back-off as `retry_after_s`; other upstreams' `Retry-After` is not forwarded. |
 | `blocked` | The site refused the request: HTTP 403, or a bot wall without a clean status. | no | Use another URL or source. |
 | `captcha` | A CAPTCHA or human-verification challenge was served in place of the page. | no | Use another URL or source. |
 | `timeout` | The fetch ran out of time (omnifeed's budget, a navigation timeout, or crawl4ai's own time limit / HTTP 504). | yes | Retry once; a page that times out twice is likely to keep doing so. |
@@ -95,8 +95,8 @@ JSON-RPC error:
 ```
 
 - `content[0]` is a short human-readable sentence: what failed, why, and whether to retry.
-- `structuredContent` always has `code` and `retryable`; `retry_after_s` (today only
-  on `quota_exhausted`) and `upstream_status` appear only when known; `url` appears when the call had a `url`
+- `structuredContent` always has `code` and `retryable`; `retry_after_s` (on
+  `quota_exhausted`, and on a Reddit error that carried Reddit's back-off) and `upstream_status` appear only when known; `url` appears when the call had a `url`
   argument (`fetch_url`).
 - `content[1]` repeats `structuredContent` as JSON text, as the MCP spec recommends for
   clients that predate `structuredContent` (added in protocol 2025-06-18). Older clients
