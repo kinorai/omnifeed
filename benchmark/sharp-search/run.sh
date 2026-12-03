@@ -48,11 +48,23 @@ if [ -z "$ready" ]; then
 fi
 
 # omnifeed's MCP key: the shell's OMNIFEED_API_KEY, else the line in omnifeed's
-# .env (the same file scripts/container reads). Not printed.
+# .env (the same file scripts/container reads). Not printed. Parsed the way
+# scripts/container's load_env_file parses it, so both send the same key: the
+# first matching line wins, surrounding whitespace (a CRLF file's \r too) is
+# trimmed, then one layer of matching quotes.
 if [ -z "${OMNIFEED_API_KEY:-}" ] && [ -f ../../.env ]; then
-  OMNIFEED_API_KEY="$(sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}OMNIFEED_API_KEY[[:space:]]*=[[:space:]]*//p' ../../.env | tail -1)"
-  OMNIFEED_API_KEY="${OMNIFEED_API_KEY%\"}"; OMNIFEED_API_KEY="${OMNIFEED_API_KEY#\"}"
-  OMNIFEED_API_KEY="${OMNIFEED_API_KEY%\'}"; OMNIFEED_API_KEY="${OMNIFEED_API_KEY#\'}"
+  while IFS= read -r line || [ -n "$line" ]; do
+    case "$line" in ''|'#'*) continue ;; *=*) ;; *) continue ;; esac
+    k="${line%%=*}"; v="${line#*=}"
+    k="${k#export }"; k="${k//[[:space:]]/}"
+    [ "$k" = OMNIFEED_API_KEY ] || continue
+    v="${v#"${v%%[![:space:]]*}"}"; v="${v%"${v##*[![:space:]]}"}"
+    case "$v" in
+      \"*\") v="${v#\"}"; v="${v%\"}" ;;
+      \'*\') v="${v#\'}"; v="${v%\'}" ;;
+    esac
+    OMNIFEED_API_KEY="$v"; break
+  done < ../../.env
 fi
 export OMNIFEED_API_KEY="${OMNIFEED_API_KEY:-}"
 [ -n "$OMNIFEED_API_KEY" ] || echo "no OMNIFEED_API_KEY in the shell or ../../.env: omnifeed calls go unauthenticated"
