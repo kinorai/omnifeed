@@ -70,3 +70,11 @@ searxng/settings.runtime.yml
 # live instance. Operator data, never upstream — a `git add -A` would publish
 # a real user's search history to the public repo.
 feedback.jsonl
+
+# Python bytecode (benchmark scripts)
+__pycache__/
+*.py[cod]
+
+# Benchmark run output: written by each run, not source
+/benchmark/sharp-search/results.json
+/benchmark/sharp-search/report.md

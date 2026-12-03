@@ -75,8 +75,8 @@ type Config struct {
 	VxTwitterURL   string // defaults to the public endpoint; overridden in tests
 	MaxReplies     int    // defaults to DefaultMaxReplies
 	// RSSHubURL is the RSSHub instance the timelines (home, following,
-	// profiles, search) are read from; empty = home answers an error and
-	// profiles and search are not claimed.
+	// profiles, search) are read from; empty = every timeline answers an
+	// error naming the variable.
 	// RSSHubKey is its ACCESS_KEY, sent as the key parameter.
 	RSSHubURL string
 	RSSHubKey string
