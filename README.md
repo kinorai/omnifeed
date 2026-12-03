@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  <img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=700&size=28&color=FF4500&center=true&vCenter=true&multiline=true&repeat=false&duration=1500&pause=500&width=860&height=110&lines=Self-hosted+web+search+%2B+fetch+MCP;with+a+dedicated+Reddit+engine+%E2%80%94+and+more" alt="Self-hosted web search + fetch MCP, with a dedicated Reddit engine — and more"/>
+  <img src="docs/assets/tagline.svg" width="860" alt="Self-hosted web search + fetch MCP, with dedicated engines for Reddit, X, Hacker News, GitHub, YouTube, Bluesky, Stack Overflow, Discourse and the App Store, plus any URL"/>
 </p>
 
 <p align="center">
