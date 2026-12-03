@@ -82,8 +82,40 @@ cmd/omnifeed/    entry point + wiring
 - **New engine**: create `internal/engine/<name>/engine.go` implementing `domain.Engine`; register it in `main.go` **before** the fallback; add a `*_test.go` with a fixture covering URL matching. `internal/engine/hackernews` is a worked example of an engine that fetches its upstream API directly instead of through crawl4ai (see Gotchas for the others).
 - **New browser backend** (an engine that needs to clear a browser-only bot wall): implement `browser.Browser`/`browser.Session` under `internal/browser/<name>/`, keep the transport glue thin and testable, and wire it in `main.go`. Engines drive the port, never a specific backend.
 - **New searcher** (e.g. Brave): implement `domain.Searcher` (return a `SearchReport`; set `DegradedReason` only if the upstream can tell you it ran short), add its name to `config.ValidSearchers` and a case in `cmd/omnifeed/search.go`. The failover chain picks it up from `OMNIFEED_SEARCHERS`; the transports never change.
-- **New MCP tool**: add a constructor in `internal/transport/mcp/tools`; append it to `mcpTools` in `main.go`. The MCP server itself never changes.
+- **New MCP tool**: add a constructor in `internal/transport/mcp/tools`; append it to `mcpTools` in `main.go`. The MCP server itself never changes. Its name, description and parameter descriptions are what the model works from: write them under Model-facing text.
 - **New transport**: create `internal/transport/<name>/server.go` taking the port(s) it needs; mount it from `main.go`. (`searchapi` is the smallest example to copy.)
+
+## Model-facing text
+
+The MCP surface is the product. The model never reads this code: what it can do is
+what the **server instructions** (`serverInstructions` in
+`internal/transport/mcp/server.go`), the **tool names and descriptions**, every
+**parameter description** (`internal/transport/mcp/tools`) and the **error
+messages** an engine returns tell it. A capability the text does not name is not
+used; a capability the text promises but the server lacks is a wasted call; a
+failure that comes back as a successful page is believed.
+
+- **Treat a text change as a behavior change.** When an engine, a parameter or a
+  limit changes, update the sentence that describes it in the same commit. Review
+  the diff of the rendered text, not only the Go.
+- **Say what this server can do, not what the code can do.** Build optional
+  sentences from config at startup (the X timeline sentence follows
+  `OMNIFEED_TWITTER_RSSHUB_URL`). Never describe a feature the deployment lacks.
+- **Load-bearing text goes in the instructions.** Clients such as Claude Code load
+  tool descriptions only when the model looks a tool up; the instructions are the
+  only text always in context. Routing rules ("use fetch_url for X links") belong
+  there, kept short.
+- **Errors are instructions too.** An error the model reads says what failed, what
+  still works and what to call instead. A block page, a login wall or a cookie
+  banner must never come back as a successful fetch.
+- **One name per concept, and state the limits** a caller sizes requests from:
+  defaults, caps, units, what a parameter is ignored by.
+
+Failures this rule exists for: `fetch_url` promised X search on servers with no
+RSSHub, and `x.com/search` then returned X's cookie banner as a success; the
+description named three of nine dedicated engines, so YouTube transcripts and
+Stack Exchange answers went unused; `expand` said "0-40 rounds" where the browser
+path stops at 10.
 
 ## Conventions
 
@@ -111,3 +143,5 @@ cmd/omnifeed/    entry point + wiring
 2. New behavior has a test.
 3. Conventional Commit message.
 4. README/docs updated if user-visible behavior changed.
+5. Model-facing text (server instructions, tool and parameter descriptions,
+   engine errors) says what the change does — see Model-facing text.
