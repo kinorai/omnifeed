@@ -147,6 +147,15 @@ deadline still queues. Refusals show up as `outcome="budget_exceeded"` on
 `omnifeed_domain_limiter_wait_seconds`, at about 0 seconds each, unlike
 `outcome="canceled"`.
 
+## MCP protocol
+
+One endpoint, `/mcp` on `OMNIFEED_MCP_LISTEN_ADDR` (`:8081`), serves the stateless MCP protocol and the
+older initialize-era revisions. Stateless requests get the spec's HTTP statuses: 400 for
+a header or version violation, 404 for an unknown method. Initialize-era responses stay
+200. Browser requests from another origin (loopback aside) get 403 unless `OMNIFEED_ALLOWED_ORIGINS` lists
+the origin. Stdio MCP (`--mcp-stdio`) needs no token: it inherits the trust of the
+process that spawned it.
+
 ## Search failover
 
 `web_search` and `POST /search` answer through one searcher, which may be a chain
