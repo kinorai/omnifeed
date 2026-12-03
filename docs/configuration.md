@@ -340,8 +340,9 @@ Output is markdown by default: a title line, then each post as its header line a
 The home and following timelines are the feed of the X account behind RSSHub, so they
 are marked `private: true` and the response cache never stores them. Profiles and search
 are cached with the threads TTL. Without `OMNIFEED_TWITTER_RSSHUB_URL` the home timeline
-answers an error that names the variable (logged out it is only X's sign-in page), and
-profiles and search are not claimed: they go to crawl4ai as before. RSSHub's own errors
+and every other timeline (following, profiles, search) answer an error that names the
+variable and sends the model to `web_search` with `site='x.com'` (logged out, crawl4ai
+only gets X's sign-in page or cookie banner). RSSHub's own errors
 (503 when X refused, 403 for a wrong key, 404 for an unknown account) keep their kind,
 and the message names RSSHub. Both are final: crawl4ai only gets X's logged-out shell for
 these pages.

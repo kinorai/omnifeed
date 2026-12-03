@@ -11,7 +11,7 @@
 #   ./scripts/container status    # show state / IP / health at a glance
 #   ./scripts/container logs [svc] [-f]   # tail logs (svc: omnifeed|searxng|crawl4ai|rsshub)
 #   ./scripts/container exec <svc> [cmd…] # run a command in one service (default: sh)
-#   ./scripts/container stats     # live CPU / memory of the three containers
+#   ./scripts/container stats     # live CPU / memory of the running containers
 #   ./scripts/container restart   # down + up
 #   ./scripts/container update    # pull newer images, then recreate
 #   ./scripts/container build     # build omnifeed from local source, then up
@@ -106,6 +106,12 @@ SEARXNG_SETTINGS="${SEARXNG_SETTINGS:-$REPO/searxng/settings.yml}"
 # It carries credentials, so point SEARXNG_RUNTIME_SETTINGS outside this repo to
 # keep them out of the working tree entirely. The default path is gitignored.
 SEARXNG_RUNTIME_SETTINGS="${SEARXNG_RUNTIME_SETTINGS:-$REPO/searxng/settings.runtime.yml}"
+
+# The env file that carries the X cookie into rsshub, while it exists. A
+# script-level trap removes it on any exit, Ctrl-C included, so the cookie never
+# outlives the `container run` that reads it.
+RSSHUB_ENVF=""
+trap 'rm -f "${RSSHUB_ENVF:-}"' EXIT
 
 # ---- helpers ---------------------------------------------------------------
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -356,6 +362,7 @@ start_rsshub() {
   rsshub_key="$(gen_token)"
   local envf
   envf="$(umask 077; mktemp "${TMPDIR:-/tmp}/omnifeed-rsshub.XXXXXX")"
+  RSSHUB_ENVF="$envf"
   {
     printf 'NODE_ENV=production\n'
     printf 'CACHE_TYPE=\n'

@@ -31,15 +31,21 @@ docker run -d --name "$NAME" \
   "$DIGEST" --http >/dev/null
 
 printf 'waiting for sharp-search'
+ready=""
 for _ in $(seq 60); do
   if curl -fs -o /dev/null -X POST -H 'content-type: application/json' \
        -H 'accept: application/json, text/event-stream' \
        -d '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"bench","version":"1"}}}' \
        http://127.0.0.1:18080/mcp; then
-    echo " ready"; break
+    echo " ready"; ready=1; break
   fi
   printf '.'; sleep 1
 done
+if [ -z "$ready" ]; then
+  echo " sharp-search never answered; its logs:"
+  docker logs "$NAME" 2>&1 | tail -30
+  exit 1
+fi
 
 python3 -I bench.py "$@"
 docker stats --no-stream --format 'sharp-search memory at the end: {{.MemUsage}}' "$NAME"

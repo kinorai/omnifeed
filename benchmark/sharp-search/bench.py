@@ -10,12 +10,12 @@ A fetch passes when the returned text contains a phrase only the real page has
 expected domain is in the top 5 results. Writes results.json and report.md here.
 """
 
+import http.client
 import json
 import re
 import statistics
 import sys
 import time
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -174,14 +174,25 @@ SEARCHES = [
 ]
 
 
-def rpc(server, method, params, rid):
-    body = json.dumps({"jsonrpc": "2.0", "id": rid, "method": method, "params": params}).encode()
-    req = urllib.request.Request(SERVERS[server]["url"], data=body, headers={
-        "content-type": "application/json",
-        "accept": "application/json, text/event-stream",
-    })
+# Mcp-Session-Id per server, from its initialize reply. A stateful Streamable
+# HTTP server rejects every later request that does not carry it.
+SESSIONS = {}
+
+
+def post(server, payload):
+    headers = {"content-type": "application/json", "accept": "application/json, text/event-stream"}
+    if server in SESSIONS:
+        headers["mcp-session-id"] = SESSIONS[server]
+    req = urllib.request.Request(SERVERS[server]["url"], data=json.dumps(payload).encode(), headers=headers)
     with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-        raw = resp.read().decode("utf-8", "replace")
+        sid = resp.headers.get("mcp-session-id")
+        if sid:
+            SESSIONS[server] = sid
+        return resp.read().decode("utf-8", "replace")
+
+
+def rpc(server, method, params, rid):
+    raw = post(server, {"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
     if raw.lstrip().startswith("{"):
         return json.loads(raw)
     # Streamable HTTP: the reply is the last `data:` line of the SSE stream.
@@ -194,7 +205,7 @@ def call(server, tool, args, rid):
     start = time.monotonic()
     try:
         reply = rpc(server, "tools/call", {"name": tool, "arguments": args}, rid)
-    except (urllib.error.URLError, TimeoutError, ValueError, IndexError) as e:
+    except (OSError, http.client.HTTPException, ValueError, IndexError) as e:  # URLError is an OSError
         return False, "", time.monotonic() - start, f"transport: {e}"
     took = time.monotonic() - start
     if "error" in reply:
@@ -209,6 +220,7 @@ def call(server, tool, args, rid):
 def tool_definition_chars(server):
     rpc(server, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                "clientInfo": {"name": "bench", "version": "1"}}, 0)
+    post(server, {"jsonrpc": "2.0", "method": "notifications/initialized"})
     tools = rpc(server, "tools/list", {}, 1)["result"]["tools"]
     return len(json.dumps(tools)), [t["name"] for t in tools]
 
