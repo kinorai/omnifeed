@@ -39,7 +39,7 @@ The agent calls `web_search`, picks links, then calls `fetch_url`. `fetch_url` i
 | Hacker News | The story and every comment |
 | X/Twitter post | The text, quoted post, community note, the author's thread and top replies |
 | X search, profiles, home timeline | The posts with their counts ([needs RSSHub](docs/configuration.md#twitterx-timelines)) |
-| YouTube video | The details, description and full transcript, with timestamps |
+| YouTube video | The details, description and full transcript, with timestamps; with a YouTube API key, the top comments too, tied to the transcript lines they quote |
 | GitHub | Issues and PRs with comments, repos (README, latest release), files, releases, commits, gists, and discussions with a token |
 | Stack Overflow and every Stack Exchange site | The question and its answers by votes, the accepted one marked |
 | Bluesky | Posts with replies, and profiles |

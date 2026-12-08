@@ -331,11 +331,14 @@ func run(cfg config.Config, logger *slog.Logger) error {
 	// YouTube watch pages render in the browser path as player menus with no
 	// transcript; the kkdai/youtube library reads the video's details and
 	// captions from YouTube's own player and caption endpoints. Needs outbound
-	// access to www.youtube.com.
+	// access to www.youtube.com, and to www.googleapis.com for the comments
+	// when OMNIFEED_YOUTUBE_API_KEY is set.
 	youTubeEngine := youtube.New(youtube.Config{
 		HTTP:    httpClient.HTTP,
 		Limiter: limiter,
 		Logger:  logger,
+		Client:  httpClient,
+		APIKey:  cfg.YouTubeAPIKey,
 	})
 
 	registry := engine.New().
@@ -414,7 +417,7 @@ func run(cfg config.Config, logger *slog.Logger) error {
 	// --- MCP tools (shared by the stdio and HTTP transports) ---
 
 	mcpTools := []mcp.Tool{
-		tools.FetchURL(dispatcher, redditDefaults, metrics, cfg.FetchMaxChars, cfg.TwitterEnabled && cfg.TwitterRSSHubURL != ""),
+		tools.FetchURL(dispatcher, redditDefaults, metrics, cfg.FetchMaxChars, cfg.TwitterEnabled && cfg.TwitterRSSHubURL != "", cfg.YouTubeAPIKey != ""),
 	}
 	if searcher != nil {
 		mcpTools = append(mcpTools, tools.WebSearch(searcher, cfg.SearchMaxResults, metrics))

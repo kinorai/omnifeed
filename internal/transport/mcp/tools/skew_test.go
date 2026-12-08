@@ -48,7 +48,7 @@ func TestFetchURL_CacheHitsDoNotSkewLatency(t *testing.T) {
 		DefaultTTL: time.Minute,
 	})
 	m := observability.NewMetrics()
-	tool := FetchURL(cache, reddit.Options{}, m, 0, false)
+	tool := FetchURL(cache, reddit.Options{}, m, 0, false, false)
 	for range 3 {
 		if _, err := tool.Handle(context.Background(), map[string]any{"url": "https://example.com/a"}); err != nil {
 			t.Fatal(err)
@@ -81,9 +81,9 @@ func TestFetchURL_CacheLabelOnErrors(t *testing.T) {
 		Inner: reg, Backend: fetchcache.NewMemory(fetchcache.MemoryConfig{MaxBytes: 1 << 20}), DefaultTTL: time.Minute,
 	})
 	m := observability.NewMetrics()
-	_, _ = FetchURL(cache, reddit.Options{}, m, 0, false).Handle(context.Background(), map[string]any{"url": "https://example.com/a"})
-	_, _ = FetchURL(cache, reddit.Options{}, m, 0, false).Handle(context.Background(), map[string]any{"url": "https://example.com/a", "no_cache": true})
-	_, _ = FetchURL(reg, reddit.Options{}, m, 0, false).Handle(context.Background(), map[string]any{"url": "https://example.com/a"})
+	_, _ = FetchURL(cache, reddit.Options{}, m, 0, false, false).Handle(context.Background(), map[string]any{"url": "https://example.com/a"})
+	_, _ = FetchURL(cache, reddit.Options{}, m, 0, false, false).Handle(context.Background(), map[string]any{"url": "https://example.com/a", "no_cache": true})
+	_, _ = FetchURL(reg, reddit.Options{}, m, 0, false, false).Handle(context.Background(), map[string]any{"url": "https://example.com/a"})
 	for _, label := range []string{"miss", "bypass", "off"} {
 		if v, _ := count(t, m.RequestsTotal.WithLabelValues("count", "mcp", "error", "error", label)); v != 1 {
 			t.Errorf(`requests_total{status="error",cache=%q} = %v, want 1`, label, v)
