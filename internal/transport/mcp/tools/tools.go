@@ -15,6 +15,7 @@ import (
 	"github.com/kinorai/omnifeed/internal/engine"
 	"github.com/kinorai/omnifeed/internal/engine/hackernews"
 	"github.com/kinorai/omnifeed/internal/engine/reddit"
+	"github.com/kinorai/omnifeed/internal/engine/youtube"
 	"github.com/kinorai/omnifeed/internal/observability"
 	"github.com/kinorai/omnifeed/internal/transport/mcp"
 )
@@ -45,24 +46,45 @@ const (
 		"with site='x.com', then fetch the posts it finds. "
 )
 
+// youTube* are the sentences about YouTube comments, which exist only when the
+// server has a YouTube Data API key.
+var (
+	youTubeComments = "A YouTube video page lists its top comments before the transcript, numbered c1, c2... with " +
+		"replies indented under their comment and [creator] on the channel's own; a transcript paragraph whose time a " +
+		"comment quotes ends with \"(comments c1, c4 point here)\", so viewers' corrections and questions show where " +
+		"they apply. "
+	youTubeSort = " YouTube videos: 'new' = newest comments first; any other value = YouTube's top comments (the default)."
+	// youTubeMaxComments is built in FetchURL from the youtube package's limits.
+)
+
 // FetchURL returns the `fetch_url` tool: URL → LLM-friendly content via the
 // engine registry (a dedicated engine per supported site, crawl4ai fallback
 // for the rest).
 // defaultMaxChars caps markdown content when the caller omits `max_chars`
 // (0 = unlimited); it comes from OMNIFEED_FETCH_MAX_CHARS. xTimelines is
 // whether the Twitter engine has an RSSHub, so X search and profiles work.
-func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observability.Metrics, defaultMaxChars int, xTimelines bool) mcp.Tool {
+// ytComments is whether the YouTube engine has an API key, so video pages
+// carry comments.
+func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observability.Metrics, defaultMaxChars int, xTimelines, ytComments bool) mcp.Tool {
 	xSentence := xTimelinesOff
 	if xTimelines {
 		xSentence = xTimelinesOn
+	}
+	ytWhat, ytSentence, ytSort, ytMax := "details and the full transcript", "", "", ""
+	if ytComments {
+		ytWhat, ytSentence, ytSort = "details, top comments and the full transcript", youTubeComments, youTubeSort
+		ytMax = " YouTube videos: comments shown, replies included (default " + strconv.Itoa(youtube.DefaultComments) +
+			", up to " + strconv.Itoa(youtube.MaxComments) + "; YouTube returns only some replies of each comment). " +
+			"The comments come before the transcript, so a large value moves the transcript further down the page: " +
+			"read on with start_char."
 	}
 	return mcp.Tool{
 		Name: "fetch_url",
 		Description: "Fetch any URL and return LLM-friendly content. You MUST use it for Reddit and Hacker News URLs. " +
 			"These sites are read through their own APIs, not a browser: Reddit and Hacker News threads, GitHub (repos, " +
 			"issues, pull requests, files, releases, commits), Stack Exchange questions with their answers, Bluesky posts " +
-			"and profiles, Discourse topics, YouTube videos (details and the full transcript), App Store app pages (listing " +
-			"and reviews) and X/Twitter. Every other URL is rendered by a headless browser as markdown. " +
+			"and profiles, Discourse topics, YouTube videos (" + ytWhat + "), App Store app pages (listing " +
+			"and reviews) and X/Twitter. Every other URL is rendered by a headless browser as markdown. " + ytSentence +
 			"X/Twitter post links (x.com, twitter.com, fxtwitter/fixupx/vxtwitter/fixvx, t.co) return the full post with " +
 			"its quote, media alt text, community note, the author's thread and top replies. " + xSentence +
 			"Successful results are cached briefly (API reads ~10 min, browser-rendered pages ~30 min; _meta.cache is hit " +
@@ -120,7 +142,7 @@ func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observabi
 				},
 				"sort": map[string]any{
 					"type":        "string",
-					"description": "Reddit only (ignored elsewhere): comment sort order ('confidence' = best).",
+					"description": "Reddit: comment sort order ('confidence' = best)." + ytSort,
 					"enum":        domain.ValidRedditSorts,
 				},
 				"max_comments": map[string]any{
@@ -130,7 +152,7 @@ func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observabi
 						"accepts up to " + strconv.Itoa(hackernews.AbsoluteMaxThreadComments) + "). Applied last, after the structural " +
 						"caps below. The cut is breadth-first: every top-level comment first, then their replies, then the next " +
 						"depth, so later top-level threads survive and a reply is never kept without its parent; output keeps the " +
-						"original order. The thread header (HN `story`, Reddit `post`) states `total_comments` and `truncated`.",
+						"original order. The thread header (HN `story`, Reddit `post`) states `total_comments` and `truncated`." + ytMax,
 				},
 				"max_top_level": map[string]any{
 					"type": "integer",
@@ -210,12 +232,18 @@ func crawlHandler(reg engine.Dispatcher, defaults reddit.Options, metrics *obser
 		}
 		if s, isString := args["sort"].(string); isString && domain.ValidRedditSort(s) {
 			opts.RedditSort = s
+			// YouTube has two orders; only "new" differs from its default,
+			// so every other value keeps one cache key.
+			if s == "new" {
+				opts.YouTubeSort = s
+			}
 		}
 		// max_comments / max_top_level are shared by the Reddit and Hacker News
 		// engines: one caller-facing param, one field per engine.
 		if mc, isNumber := args["max_comments"].(float64); isNumber && mc >= 0 {
 			opts.RedditMaxComments = int(mc)
 			opts.HNMaxComments = int(mc)
+			opts.YouTubeMaxComments = int(mc)
 		}
 		if mt, isNumber := args["max_top_level"].(float64); isNumber && mt >= 0 {
 			opts.RedditMaxTopLevel = int(mt)

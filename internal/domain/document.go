@@ -44,6 +44,10 @@ type EngineOptions struct {
 	HNMaxTopLevel   int // hard cap on top-level threads (0 = unlimited)
 	HNMaxPerSubtree int // hard cap on comments kept within each top-level thread (0 = unlimited)
 
+	// YouTube-specific.
+	YouTubeMaxComments int    // comments on a video page, replies included (0 = engine default)
+	YouTubeSort        string // "new" = newest first; "" = YouTube's top (relevance)
+
 	// Generic-crawl (crawl4ai fallback) knobs.
 	//
 	// ScanFullPage scrolls the whole page before extraction so append-style

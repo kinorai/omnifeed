@@ -1,7 +1,8 @@
 // Package youtube implements the YouTube engine. It renders a video URL as its
 // details (title, channel, date, length, views, description) and its transcript,
 // read through the kkdai/youtube library from YouTube's own player and caption
-// endpoints.
+// endpoints, and, when an API key is configured, its top comments from the
+// YouTube Data API.
 //
 // The browser path rendered a watch page as player menus in the egress IP's
 // language ("Réactiver le son", "Partager"), with no description or transcript,
@@ -19,6 +20,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +29,7 @@ import (
 
 	"github.com/kinorai/omnifeed/internal/domain"
 	"github.com/kinorai/omnifeed/internal/httpx"
+	"github.com/kinorai/omnifeed/internal/observability"
 )
 
 const (
@@ -65,6 +68,10 @@ type Engine struct {
 	limiter httpx.Limiter
 	timeout time.Duration
 	logger  *slog.Logger
+
+	client  *httpx.Client // the Data API client, for comments
+	apiKey  string        // empty = no comments
+	apiBase string
 }
 
 // Config configures a YouTube Engine.
@@ -73,6 +80,13 @@ type Config struct {
 	Limiter httpx.Limiter
 	Timeout time.Duration // wall-clock budget per crawl; defaults to defaultTimeout
 	Logger  *slog.Logger
+
+	// Client calls the YouTube Data API for comments; APIKey turns them on
+	// (empty = details and transcript only). APIBase overrides the API root
+	// in tests.
+	Client  *httpx.Client
+	APIKey  string
+	APIBase string
 }
 
 // New returns a YouTube Engine configured per cfg.
@@ -87,7 +101,13 @@ func newEngine(src source, cfg Config) *Engine {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
-	return &Engine{src: src, limiter: cfg.Limiter, timeout: cfg.Timeout, logger: cfg.Logger}
+	if cfg.APIBase == "" {
+		cfg.APIBase = defaultAPIBase
+	}
+	return &Engine{
+		src: src, limiter: cfg.Limiter, timeout: cfg.Timeout, logger: cfg.Logger,
+		client: cfg.Client.WithUpstream("youtube", "comments"), apiKey: cfg.APIKey, apiBase: cfg.APIBase,
+	}
 }
 
 // Name returns the engine identifier ("youtube").
@@ -124,22 +144,27 @@ func videoID(rawURL string) (string, bool) {
 	return id, idPattern.MatchString(id)
 }
 
-// Crawl renders the video's details and transcript. A video without a
-// transcript still renders, with a note. Every failure is final: the browser
-// path renders a watch page as player menus that read as a success.
-func (e *Engine) Crawl(ctx context.Context, rawURL string, _ domain.EngineOptions) (domain.Document, error) {
+// Crawl renders the video's details, top comments and transcript. A video
+// without a transcript or comments still renders, with a note. Every failure
+// of the video itself is final: the browser path renders a watch page as
+// player menus that read as a success.
+func (e *Engine) Crawl(ctx context.Context, rawURL string, opts domain.EngineOptions) (domain.Document, error) {
 	id, ok := videoID(rawURL)
 	if !ok {
 		return domain.Document{}, fmt.Errorf("unsupported youtube url: %s", rawURL)
 	}
 	ctx, cancel := context.WithTimeout(ctx, e.timeout)
 	defer cancel()
+	// The www.youtube.com slot covers the player and caption calls only; it is
+	// released before the comments, which go to the Data API.
+	release := func() {}
+	defer func() { release() }()
 	if e.limiter != nil {
-		release, lerr := e.limiter.Acquire(ctx, e.Name(), "https://www.youtube.com")
+		r, lerr := e.limiter.Acquire(ctx, e.Name(), "https://www.youtube.com")
 		if lerr != nil {
 			return domain.Document{}, httpx.ClassifyClientError(lerr, domain.KindError)
 		}
-		defer release()
+		release = r
 	}
 
 	v, err := e.src.video(ctx, id)
@@ -170,7 +195,82 @@ func (e *Engine) Crawl(ctx context.Context, rawURL string, _ domain.EngineOption
 		meta["transcript_lang"] = lang
 		meta["transcript_segments"] = strconv.Itoa(len(tr))
 	}
-	return e.document(render(v, tr, lang, auto, trNote), rawURL, meta), nil
+	release()
+	release = func() {}
+	cs := e.readComments(ctx, v, opts, meta)
+	return e.document(render(v, tr, lang, auto, trNote, cs), rawURL, meta), nil
+}
+
+// commentSection is what the page says about comments: the list, or why
+// there is none. Empty when the server has no API key.
+type commentSection struct {
+	on    bool
+	order string // "top" or "newest"
+	list  commentList
+	note  string
+}
+
+// readComments reads the video's comments when a key is configured. A failure
+// never fails the page: it becomes a note. Only a transient one (a 5xx, a
+// timeout) marks the page partial, so the response cache does not keep it; a
+// used-up quota or a bad key would otherwise turn the cache off for every
+// video and send each repeat read back to www.youtube.com.
+func (e *Engine) readComments(ctx context.Context, v *yt.Video, opts domain.EngineOptions, meta map[string]string) commentSection {
+	if e.apiKey == "" {
+		return commentSection{}
+	}
+	limit := opts.YouTubeMaxComments
+	if limit <= 0 {
+		limit = DefaultComments
+	}
+	limit = min(limit, MaxComments)
+	cs := commentSection{on: true, order: "top"}
+	apiOrder := "relevance"
+	if opts.YouTubeSort == "new" {
+		cs.order, apiOrder = "newest", "time"
+	}
+	list, err := e.comments(ctx, v.ID, v.ChannelID, apiOrder, limit)
+	switch {
+	case errors.Is(err, errCommentsDisabled):
+		cs.note = "Comments are turned off for this video."
+	case err != nil:
+		e.logger.WarnContext(ctx, "youtube comments failed, page served without them", "id", v.ID, "err", err)
+		var fe *domain.FetchError
+		if errors.As(err, &fe) && fe.Kind == domain.KindHTTP429 {
+			cs.note = "Comments could not be read: the YouTube API quota is used up for today. The rest of the page is complete."
+		} else {
+			cs.note = "Comments could not be read. The rest of the page is complete."
+		}
+		if transientComments(ctx, err) {
+			meta[domain.PartialKey] = "true"
+			meta[domain.PartialReasonKey] = observability.Reason(err)
+		}
+	default:
+		cs.list = list
+		meta["comments"] = strconv.Itoa(countComments(list.threads))
+	}
+	return cs
+}
+
+// transientComments reports whether a comments failure may clear on the next
+// read: the crawl budget ran out, or the API or the network failed (5xx, no
+// response). A 4xx (quota, key) lasts hours.
+func transientComments(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	if fe, ok := errors.AsType[*domain.FetchError](err); ok {
+		return fe.StatusCode == 0 || fe.StatusCode >= 500
+	}
+	return true
+}
+
+func countComments(cs []comment) int {
+	n := 0
+	for _, c := range cs {
+		n += 1 + len(c.replies)
+	}
+	return n
 }
 
 // transcriptLanguage picks the track to read: the auto-generated one, which
@@ -226,9 +326,12 @@ func (e *Engine) document(content, source string, extra map[string]string) domai
 	return domain.Document{PageContent: content, Metadata: meta}
 }
 
-// render writes the video as markdown: details, description, then the
-// transcript in one timestamped paragraph per minute.
-func render(v *yt.Video, tr yt.VideoTranscript, lang string, auto bool, note string) string {
+// render writes the video as markdown: details, description, the top
+// comments, then the transcript in one timestamped paragraph per minute. The
+// comments come before the transcript so that max_chars, which cuts a long
+// transcript, never drops them. A paragraph a comment quotes a time from ends
+// with the ids of those comments.
+func render(v *yt.Video, tr yt.VideoTranscript, lang string, auto bool, note string, cs commentSection) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# %s\n\n", v.Title)
 	if v.Author != "" {
@@ -247,6 +350,7 @@ func render(v *yt.Video, tr yt.VideoTranscript, lang string, auto bool, note str
 	if d := strings.TrimSpace(v.Description); d != "" {
 		fmt.Fprintf(&b, "\n## Description\n\n%s\n", d)
 	}
+	pointers := renderComments(&b, cs, v.Duration)
 	if len(tr) == 0 {
 		fmt.Fprintf(&b, "\n## Transcript\n\nnote: %s\n", note)
 		return b.String()
@@ -256,11 +360,41 @@ func render(v *yt.Video, tr yt.VideoTranscript, lang string, auto bool, note str
 		kind = "auto-generated"
 	}
 	fmt.Fprintf(&b, "\n## Transcript (%s, %s)\n", lang, kind)
+	paras := paragraphs(tr)
+	for i, p := range paras {
+		fmt.Fprintf(&b, "\n[%s] %s", clock(p.start), p.text)
+		end := time.Duration(1<<63 - 1)
+		if i+1 < len(paras) {
+			end = paras[i+1].start
+		}
+		var ids []string
+		for _, ptr := range pointers {
+			if ptr.at >= p.start && ptr.at < end && !slices.Contains(ids, ptr.id) {
+				ids = append(ids, ptr.id)
+			}
+		}
+		if len(ids) > 0 {
+			fmt.Fprintf(&b, " (comments %s point here)", strings.Join(ids, ", "))
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// paragraph is one transcript paragraph: about a minute of speech.
+type paragraph struct {
+	start time.Duration
+	text  string
+}
+
+// paragraphs groups transcript segments into one paragraph per paragraphSpan.
+func paragraphs(tr yt.VideoTranscript) []paragraph {
+	var out []paragraph
 	var para []string
 	var paraStart int
 	flush := func() {
 		if len(para) > 0 {
-			fmt.Fprintf(&b, "\n[%s] %s\n", clock(time.Duration(paraStart)*time.Millisecond), strings.Join(para, " "))
+			out = append(out, paragraph{start: time.Duration(paraStart) * time.Millisecond, text: strings.Join(para, " ")})
 			para = para[:0]
 		}
 	}
@@ -278,7 +412,60 @@ func render(v *yt.Video, tr yt.VideoTranscript, lang string, auto bool, note str
 		para = append(para, text)
 	}
 	flush()
-	return b.String()
+	return out
+}
+
+// pointer is a time a comment quotes.
+type pointer struct {
+	id string
+	at time.Duration
+}
+
+// renderComments writes the comments section and returns the times the
+// comments quote. Each comment gets an id (c1, c2...) the transcript refers to.
+func renderComments(b *strings.Builder, cs commentSection, length time.Duration) []pointer {
+	if !cs.on {
+		return nil
+	}
+	if cs.note != "" {
+		fmt.Fprintf(b, "\n## Comments\n\nnote: %s\n", cs.note)
+		return nil
+	}
+	n := countComments(cs.list.threads)
+	if n == 0 {
+		b.WriteString("\n## Comments\n\nThis video has no comments.\n")
+		return nil
+	}
+	more := ""
+	if cs.list.more {
+		more = ", more on YouTube"
+	}
+	fmt.Fprintf(b, "\n## Comments (%s, %d shown%s)\n\n", cs.order, n, more)
+	var pointers []pointer
+	id := 0
+	write := func(c comment, indent string) {
+		id++
+		cid := "c" + strconv.Itoa(id)
+		fmt.Fprintf(b, "%s- **%s** %s", indent, cid, c.author)
+		if c.creator {
+			b.WriteString(" [creator]")
+		}
+		fmt.Fprintf(b, " · %s likes", groupThousands(c.likes))
+		if !c.published.IsZero() {
+			fmt.Fprintf(b, " · %s", c.published.Format(time.DateOnly))
+		}
+		fmt.Fprintf(b, " — %s\n", strings.Join(strings.Fields(c.text), " "))
+		for _, t := range timestamps(c.text, length) {
+			pointers = append(pointers, pointer{id: cid, at: t})
+		}
+	}
+	for _, c := range cs.list.threads {
+		write(c, "")
+		for _, r := range c.replies {
+			write(r, "  ")
+		}
+	}
+	return pointers
 }
 
 // clock formats d as m:ss or h:mm:ss.
