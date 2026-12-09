@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"time"
 
@@ -20,13 +21,17 @@ import (
 // an API key. One page of up to 100 threads costs 1 quota unit of the key's
 // 10,000 a day. https://developers.google.com/youtube/v3/docs/commentThreads/list
 const (
-	// DefaultComments is how many comments a video page carries when the
-	// caller passes no max_comments: one API page.
+	// DefaultComments is how many top-level comments a video page carries
+	// when the caller passes no max_comments.
 	DefaultComments = 20
-	// MaxComments caps max_comments: 2 pages, 2 quota units. The comments sit
-	// before the transcript, so a larger list would push the transcript past
-	// the default max_chars.
-	MaxComments = 200
+	// MaxComments caps max_comments at one API page, 1 quota unit. The
+	// comments sit before the transcript, so a longer list would push the
+	// transcript past the default max_chars.
+	MaxComments = 100
+	// repliesPerComment is how many replies each comment keeps: the creator's
+	// first, then the most liked. Counted in, replies took the budget: a live
+	// page of 20 comments showed 4 threads, padded with one-word replies.
+	repliesPerComment = 2
 	// pageSize is the API's own maxResults ceiling.
 	pageSize = 100
 	// bodyLimit bounds one API response.
@@ -91,48 +96,46 @@ type apiError struct {
 // comments off: a fact about the video, not a failure.
 var errCommentsDisabled = errors.New("comments are turned off for this video")
 
-// comments reads up to limit comments of video id, top-level comments and the
-// replies each thread carries counted together. order is the API's "relevance"
-// or "time". channelID is the video's channel, to mark the creator's comments.
+// comments reads up to limit top-level comments of video id, one API page
+// (limit <= pageSize), each with its best replies. order is the API's
+// "relevance" or "time". channelID is the video's channel, to mark the
+// creator's comments.
 func (e *Engine) comments(ctx context.Context, id, channelID, order string, limit int) (commentList, error) {
-	var list commentList
-	n, token := 0, ""
-	for n < limit {
-		q := url.Values{}
-		q.Set("part", "snippet,replies")
-		q.Set("videoId", id)
-		q.Set("order", order)
-		q.Set("textFormat", "plainText")
-		q.Set("maxResults", strconv.Itoa(min(pageSize, limit-n)))
-		if token != "" {
-			q.Set("pageToken", token)
-		}
-		page, err := e.commentPage(ctx, q)
-		if err != nil {
-			return commentList{}, err
-		}
-		for _, it := range page.Items {
-			if n >= limit {
-				break
-			}
-			c := toComment(it.Snippet.TopLevelComment, channelID)
-			n++
-			for _, r := range it.Replies.Comments {
-				if n >= limit {
-					break
-				}
-				c.replies = append(c.replies, toComment(r, channelID))
-				n++
-			}
-			list.threads = append(list.threads, c)
-		}
-		token = page.NextPageToken
-		if token == "" || len(page.Items) == 0 {
-			return list, nil
-		}
+	q := url.Values{}
+	q.Set("part", "snippet,replies")
+	q.Set("videoId", id)
+	q.Set("order", order)
+	q.Set("textFormat", "plainText")
+	q.Set("maxResults", strconv.Itoa(min(pageSize, limit)))
+	page, err := e.commentPage(ctx, q)
+	if err != nil {
+		return commentList{}, err
 	}
-	list.more = token != ""
+	list := commentList{more: page.NextPageToken != ""}
+	for _, it := range page.Items {
+		c := toComment(it.Snippet.TopLevelComment, channelID)
+		for _, r := range it.Replies.Comments {
+			c.replies = append(c.replies, toComment(r, channelID))
+		}
+		c.replies = bestReplies(c.replies)
+		list.threads = append(list.threads, c)
+	}
 	return list, nil
+}
+
+// bestReplies keeps repliesPerComment replies: the creator's first, then the
+// most liked.
+func bestReplies(rs []comment) []comment {
+	slices.SortStableFunc(rs, func(a, b comment) int {
+		if a.creator != b.creator {
+			if a.creator {
+				return -1
+			}
+			return 1
+		}
+		return b.likes - a.likes
+	})
+	return rs[:min(len(rs), repliesPerComment)]
 }
 
 // commentPage calls commentThreads.list once. The key travels in the

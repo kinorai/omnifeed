@@ -247,7 +247,7 @@ func (e *Engine) readComments(ctx context.Context, v *yt.Video, opts domain.Engi
 		}
 	default:
 		cs.list = list
-		meta["comments"] = strconv.Itoa(countComments(list.threads))
+		meta["comments"] = strconv.Itoa(len(list.threads))
 	}
 	return cs
 }
@@ -265,13 +265,7 @@ func transientComments(ctx context.Context, err error) bool {
 	return true
 }
 
-func countComments(cs []comment) int {
-	n := 0
-	for _, c := range cs {
-		n += 1 + len(c.replies)
-	}
-	return n
-}
+
 
 // transcriptLanguage picks the track to read: the auto-generated one, which
 // follows the spoken language, else the first track. auto reports which.
@@ -431,7 +425,7 @@ func renderComments(b *strings.Builder, cs commentSection, length time.Duration)
 		fmt.Fprintf(b, "\n## Comments\n\nnote: %s\n", cs.note)
 		return nil
 	}
-	n := countComments(cs.list.threads)
+	n := len(cs.list.threads)
 	if n == 0 {
 		b.WriteString("\n## Comments\n\nThis video has no comments.\n")
 		return nil
