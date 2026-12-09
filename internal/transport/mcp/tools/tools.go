@@ -73,8 +73,9 @@ func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observabi
 	ytWhat, ytSentence, ytSort, ytMax := "details and the full transcript", "", "", ""
 	if ytComments {
 		ytWhat, ytSentence, ytSort = "details, top comments and the full transcript", youTubeComments, youTubeSort
-		ytMax = " YouTube videos: comments shown, replies included (default " + strconv.Itoa(youtube.DefaultComments) +
-			", up to " + strconv.Itoa(youtube.MaxComments) + "; YouTube returns only some replies of each comment). " +
+		ytMax = " YouTube videos: top-level comments shown (default " + strconv.Itoa(youtube.DefaultComments) +
+			", up to " + strconv.Itoa(youtube.MaxComments) + "), each with at most 2 replies: the creator's, then the " +
+			"most liked. " +
 			"The comments come before the transcript, so a large value moves the transcript further down the page: " +
 			"read on with start_char."
 	}

@@ -368,7 +368,7 @@ func TestFetchURL_YouTubeCommentsDescription(t *testing.T) {
 	}
 	on := text(FetchURL(nil, reddit.Options{}, nil, 0, false, true))
 	off := text(FetchURL(nil, reddit.Options{}, nil, 0, false, false))
-	for _, want := range []string{"top comments", "point here", "[creator]", "'new' = newest comments", "default 20", "up to 200", "start_char"} {
+	for _, want := range []string{"top comments", "point here", "[creator]", "'new' = newest comments", "default 20", "up to 100", "start_char"} {
 		if !strings.Contains(on, want) {
 			t.Errorf("with a key the text must say %q", want)
 		}

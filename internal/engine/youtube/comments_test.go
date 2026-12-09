@@ -74,7 +74,7 @@ func TestCrawlComments(t *testing.T) {
 		t.Fatalf("Crawl: %v", err)
 	}
 	for _, want := range []string{
-		"## Comments (top, 3 shown, more on YouTube)\n\n" +
+		"## Comments (top, 2 shown, more on YouTube)\n\n" +
 			"- **c1** @ana · 1,840 likes · 2025-02-06 — The part at 1:05 is outdated, and 1:00:10 too\n" +
 			"  - **c2** @AndrejKarpathy [creator] · 912 likes · 2025-02-06 — yep, see 1:05 again\n" +
 			"- **c3** @bob · 3 likes · 2025-02-06 — Does this work on Windows? 9:99 99:00:00\n",
@@ -89,7 +89,7 @@ func TestCrawlComments(t *testing.T) {
 	if strings.Index(doc.PageContent, "## Comments") > strings.Index(doc.PageContent, "## Transcript") {
 		t.Error("comments must come before the transcript, so max_chars never cuts them")
 	}
-	if doc.Metadata["comments"] != "3" || doc.Metadata[domain.PartialKey] != "" {
+	if doc.Metadata["comments"] != "2" || doc.Metadata[domain.PartialKey] != "" {
 		t.Errorf("meta = %v", doc.Metadata)
 	}
 	if len(*queries) != 1 || !strings.Contains((*queries)[0], "maxResults=3") || !strings.Contains((*queries)[0], "order=relevance") {
@@ -97,25 +97,24 @@ func TestCrawlComments(t *testing.T) {
 	}
 }
 
-// max_comments counts replies, pages on, and stops at the cap; sort new asks
-// for the newest.
-func TestCommentsPagingAndCap(t *testing.T) {
+// Each comment keeps 2 replies, the creator's first, then the most liked;
+// sort new asks for the newest.
+func TestCommentsBestRepliesAndSort(t *testing.T) {
 	srv, queries := commentsAPI(t, http.StatusOK, map[string]string{
-		"":   `{"nextPageToken":"p2","items":[` + thread("@a|A|1|one", "@b|B|1|reply") + `]}`,
-		"p2": `{"nextPageToken":"p3","items":[` + thread("@c|C|1|two", "@d|D|1|cut") + `]}`,
+		"": `{"items":[` + thread("@a|A|1|one", "@b|B|1|meh", "@c|C|50|liked", "@d|D|9|nine", "@AndrejKarpathy|UCkarpathy|0|creator") + `]}`,
 	})
 	doc, err := withComments(srv, &fakeSource{vid: karpathy()}).
-		Crawl(context.Background(), watch, domain.EngineOptions{YouTubeMaxComments: 3, YouTubeSort: "new"})
+		Crawl(context.Background(), watch, domain.EngineOptions{YouTubeSort: "new"})
 	if err != nil {
 		t.Fatalf("Crawl: %v", err)
 	}
-	if !strings.Contains(doc.PageContent, "## Comments (newest, 3 shown, more on YouTube)") ||
-		!strings.Contains(doc.PageContent, "- **c3** @c") || strings.Contains(doc.PageContent, "cut") {
+	if !strings.Contains(doc.PageContent, "## Comments (newest, 1 shown)\n\n- **c1** @a") ||
+		!strings.Contains(doc.PageContent, "  - **c2** @AndrejKarpathy [creator]") ||
+		!strings.Contains(doc.PageContent, "  - **c3** @c ") || strings.Contains(doc.PageContent, "nine") || strings.Contains(doc.PageContent, "meh") {
 		t.Errorf("content:\n%s", doc.PageContent)
 	}
-	if len(*queries) != 2 || !strings.Contains((*queries)[0], "maxResults=3") || !strings.Contains((*queries)[1], "maxResults=1") ||
-		!strings.Contains((*queries)[0], "order=time") {
-		t.Errorf("queries = %v", *queries)
+	if len(*queries) != 1 || !strings.Contains((*queries)[0], "maxResults=20") || !strings.Contains((*queries)[0], "order=time") {
+		t.Errorf("queries = %v, want one page of 20, newest first", *queries)
 	}
 }
 
