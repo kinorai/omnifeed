@@ -253,6 +253,10 @@ type Config struct {
     // keyless (300 requests/day/IP); a key raises the quota to 10,000/day.
     StackExchangeKey string
 
+    // YouTubeAPIKey is the YouTube Data API v3 key the YouTube engine reads
+    // comments with. Empty = video pages carry no comments.
+    YouTubeAPIKey string
+
     // DiscourseHosts is the exact-hostname allowlist the Discourse engine claims
     // topic URLs on. Discourse is self-hosted on arbitrary domains and Matches is
     // a pure predicate (it can't probe), so the list has to be explicit. Empty

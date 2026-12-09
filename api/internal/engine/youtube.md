@@ -6,19 +6,36 @@
 import "github.com/kinorai/omnifeed/internal/engine/youtube"
 ```
 
-Package youtube implements the YouTube engine. It renders a video URL as its details \(title, channel, date, length, views, description\) and its transcript, read through the kkdai/youtube library from YouTube's own player and caption endpoints.
+Package youtube implements the YouTube engine. It renders a video URL as its details \(title, channel, date, length, views, description\) and its transcript, read through the kkdai/youtube library from YouTube's own player and caption endpoints, and, when an API key is configured, its top comments from the YouTube Data API.
 
 The browser path rendered a watch page as player menus in the egress IP's language \("Réactiver le son", "Partager"\), with no description or transcript, and reported it as a success \(benchmark of 2026\-11\-28\). The library read the same 3.5\-hour video's details in 1.4 s and its 5,761 transcript segments in 0.4 s from the same IP.
 
 ## Index
 
+- [Constants](<#constants>)
 - [type Config](<#Config>)
 - [type Engine](<#Engine>)
   - [func New\(cfg Config\) \*Engine](<#New>)
-  - [func \(e \*Engine\) Crawl\(ctx context.Context, rawURL string, \_ domain.EngineOptions\) \(domain.Document, error\)](<#Engine.Crawl>)
+  - [func \(e \*Engine\) Crawl\(ctx context.Context, rawURL string, opts domain.EngineOptions\) \(domain.Document, error\)](<#Engine.Crawl>)
   - [func \(\*Engine\) Matches\(rawURL string\) bool](<#Engine.Matches>)
   - [func \(\*Engine\) Name\(\) string](<#Engine.Name>)
 
+
+## Constants
+
+<a name="DefaultComments"></a>Comments come from the YouTube Data API v3 \(commentThreads.list\), which needs an API key. One page of up to 100 threads costs 1 quota unit of the key's 10,000 a day. https://developers.google.com/youtube/v3/docs/commentThreads/list
+
+```go
+const (
+    // DefaultComments is how many top-level comments a video page carries
+    // when the caller passes no max_comments.
+    DefaultComments = 20
+    // MaxComments caps max_comments at one API page, 1 quota unit. The
+    // comments sit before the transcript, so a longer list would push the
+    // transcript past the default max_chars.
+    MaxComments = 100
+)
+```
 
 <a name="Config"></a>
 ## type Config
@@ -31,6 +48,13 @@ type Config struct {
     Limiter httpx.Limiter
     Timeout time.Duration // wall-clock budget per crawl; defaults to defaultTimeout
     Logger  *slog.Logger
+
+    // Client calls the YouTube Data API for comments; APIKey turns them on
+    // (empty = details and transcript only). APIBase overrides the API root
+    // in tests.
+    Client  *httpx.Client
+    APIKey  string
+    APIBase string
 }
 ```
 
@@ -58,10 +82,10 @@ New returns a YouTube Engine configured per cfg.
 ### func \(\*Engine\) Crawl
 
 ```go
-func (e *Engine) Crawl(ctx context.Context, rawURL string, _ domain.EngineOptions) (domain.Document, error)
+func (e *Engine) Crawl(ctx context.Context, rawURL string, opts domain.EngineOptions) (domain.Document, error)
 ```
 
-Crawl renders the video's details and transcript. A video without a transcript still renders, with a note. Every failure is final: the browser path renders a watch page as player menus that read as a success.
+Crawl renders the video's details, top comments and transcript. A video without a transcript or comments still renders, with a note. Every failure of the video itself is final: the browser path renders a watch page as player menus that read as a success.
 
 <a name="Engine.Matches"></a>
 ### func \(\*Engine\) Matches
