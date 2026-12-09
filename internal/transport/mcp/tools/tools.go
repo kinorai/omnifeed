@@ -48,13 +48,12 @@ const (
 
 // youTube* are the sentences about YouTube comments, which exist only when the
 // server has a YouTube Data API key.
-var (
+const (
 	youTubeComments = "A YouTube video page lists its top comments before the transcript, numbered c1, c2... with " +
 		"replies indented under their comment and [creator] on the channel's own; a transcript paragraph whose time a " +
 		"comment quotes ends with \"(comments c1, c4 point here)\", so viewers' corrections and questions show where " +
 		"they apply. "
 	youTubeSort = " YouTube videos: 'new' = newest comments first; any other value = YouTube's top comments (the default)."
-	// youTubeMaxComments is built in FetchURL from the youtube package's limits.
 )
 
 // FetchURL returns the `fetch_url` tool: URL → LLM-friendly content via the
@@ -74,7 +73,7 @@ func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observabi
 	if ytComments {
 		ytWhat, ytSentence, ytSort = "details, top comments and the full transcript", youTubeComments, youTubeSort
 		ytMax = " YouTube videos: top-level comments shown (default " + strconv.Itoa(youtube.DefaultComments) +
-			", up to " + strconv.Itoa(youtube.MaxComments) + "), each with at most 2 replies: the creator's, then the " +
+			", up to " + strconv.Itoa(youtube.MaxComments) + "), each with at most 2 of the replies YouTube returns: the creator's, then the " +
 			"most liked. " +
 			"The comments come before the transcript, so a large value moves the transcript further down the page: " +
 			"read on with start_char."

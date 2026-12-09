@@ -236,7 +236,7 @@ func (e *Engine) readComments(ctx context.Context, v *yt.Video, opts domain.Engi
 	case err != nil:
 		e.logger.WarnContext(ctx, "youtube comments failed, page served without them", "id", v.ID, "err", err)
 		var fe *domain.FetchError
-		if errors.As(err, &fe) && fe.Kind == domain.KindHTTP429 {
+		if errors.As(err, &fe) && fe.Kind == domain.KindHTTP429 && fe.StatusCode != http.StatusTooManyRequests {
 			cs.note = "Comments could not be read: the YouTube API quota is used up for today. The rest of the page is complete."
 		} else {
 			cs.note = "Comments could not be read. The rest of the page is complete."
@@ -254,18 +254,17 @@ func (e *Engine) readComments(ctx context.Context, v *yt.Video, opts domain.Engi
 
 // transientComments reports whether a comments failure may clear on the next
 // read: the crawl budget ran out, or the API or the network failed (5xx, no
-// response). A 4xx (quota, key) lasts hours.
+// response), or the API rate-limited the key for a moment (a real 429). The
+// other 4xx (a 403 quotaExceeded, a bad key) last hours.
 func transientComments(ctx context.Context, err error) bool {
 	if ctx.Err() != nil {
 		return true
 	}
 	if fe, ok := errors.AsType[*domain.FetchError](err); ok {
-		return fe.StatusCode == 0 || fe.StatusCode >= 500
+		return fe.StatusCode == 0 || fe.StatusCode == http.StatusTooManyRequests || fe.StatusCode >= 500
 	}
 	return true
 }
-
-
 
 // transcriptLanguage picks the track to read: the auto-generated one, which
 // follows the spoken language, else the first track. auto reports which.
@@ -357,13 +356,17 @@ func render(v *yt.Video, tr yt.VideoTranscript, lang string, auto bool, note str
 	paras := paragraphs(tr)
 	for i, p := range paras {
 		fmt.Fprintf(&b, "\n[%s] %s", clock(p.start), p.text)
-		end := time.Duration(1<<63 - 1)
+		// The first paragraph also takes the times before the transcript starts.
+		start, end := p.start, time.Duration(1<<63-1)
+		if i == 0 {
+			start = 0
+		}
 		if i+1 < len(paras) {
 			end = paras[i+1].start
 		}
 		var ids []string
 		for _, ptr := range pointers {
-			if ptr.at >= p.start && ptr.at < end && !slices.Contains(ids, ptr.id) {
+			if ptr.at >= start && ptr.at < end && !slices.Contains(ids, ptr.id) {
 				ids = append(ids, ptr.id)
 			}
 		}
