@@ -162,12 +162,23 @@ func TestTransientComments(t *testing.T) {
 		{&domain.FetchError{Kind: domain.KindUpstreamError, StatusCode: 503}, true},
 		{&domain.FetchError{Kind: domain.KindUpstreamError}, true}, // no response
 		{&domain.FetchError{Kind: domain.KindHTTP429, StatusCode: 403}, false},
+		{&domain.FetchError{Kind: domain.KindHTTP429, StatusCode: 429}, true}, // a rate limit, not the daily quota
 		{&domain.FetchError{Kind: domain.KindUpstreamError, StatusCode: 400}, false},
 		{errors.New("boom"), true},
 	} {
 		if got := transientComments(ctx, tc.err); got != tc.want {
 			t.Errorf("%v: transient = %v, want %v", tc.err, got, tc.want)
 		}
+	}
+}
+
+// A time quoted before the first transcript segment points at the first paragraph.
+func TestCommentPointerBeforeTranscript(t *testing.T) {
+	v := karpathy()
+	cs := commentSection{on: true, order: "top", list: commentList{threads: []comment{{author: "@a", text: "at 0:02"}}}}
+	out := render(v, yt.VideoTranscript{{Text: "hello", StartMs: 5000}}, "en", true, "", cs)
+	if !strings.Contains(out, "[0:05] hello (comments c1 point here)") {
+		t.Errorf("content:\n%s", out)
 	}
 }
 
