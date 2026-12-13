@@ -37,6 +37,9 @@ Package httpx provides HTTP utilities shared across engines: a retrying HTTP cli
   - [func \(f \*FallbackLimiter\) Acquire\(ctx context.Context, engine, rawURL string\) \(func\(\), error\)](<#FallbackLimiter.Acquire>)
   - [func \(f \*FallbackLimiter\) Penalize\(rawURL string, d time.Duration\)](<#FallbackLimiter.Penalize>)
 - [type Limiter](<#Limiter>)
+- [type Pinger](<#Pinger>)
+- [type RecoveryProbe](<#RecoveryProbe>)
+  - [func \(p \*RecoveryProbe\) Start\(interval time.Duration, ping func\(context.Context\) error, up func\(\)\)](<#RecoveryProbe.Start>)
 - [type ResolveError](<#ResolveError>)
   - [func \(e \*ResolveError\) Error\(\) string](<#ResolveError.Error>)
   - [func \(e \*ResolveError\) Unwrap\(\) error](<#ResolveError.Unwrap>)
@@ -52,6 +55,12 @@ Package httpx provides HTTP utilities shared across engines: a retrying HTTP cli
 
 
 ## Variables
+
+<a name="ErrBackendClosed"></a>ErrBackendClosed is what a Pinger returns once its client was closed, which happens on shutdown. A RecoveryProbe that gets it stops for good.
+
+```go
+var ErrBackendClosed = errors.New("backend client closed")
+```
 
 <a name="ErrLimiterUnavailable"></a>ErrLimiterUnavailable wraps backend failures of a distributed limiter \(Redis unreachable, script error\). It never reaches an engine: FallbackLimiter absorbs it and paces in process instead.
 
@@ -333,7 +342,7 @@ FallbackLimiter runs Primary while it is healthy and falls back to Fallback when
 
 The distributed limiter's whole point is to share pacing state between replicas, and its backend \(Redis\) is a single point of failure. Retrieval must never depend on it: a Redis outage degrades pacing to per\-pod limits \(the behavior omnifeed had before it was introduced\), it does not fail a crawl. Hence fail OPEN — Primary errors are absorbed, not returned.
 
-On the first ErrLimiterUnavailable the circuit opens: this acquire and every later one are served by Fallback until Cooldown elapses, then the next acquire probes Primary again. Context errors are the caller's own timeout, not backend health, so they pass through and leave the circuit alone.
+On the first ErrLimiterUnavailable the circuit opens: this acquire and every later one are served by Fallback until Cooldown elapses, then the next acquire probes Primary again. When Primary is a Pinger and did not answer at all, a RecoveryProbe also pings it every Cooldown while the circuit is open, so the circuit closes \(and OnDegraded\(false\) fires\) even when no acquire comes. Context errors are the caller's own timeout, not backend health, so they pass through and leave the circuit alone.
 
 Two costs of failing open, both accepted. Fallback keeps its own state, so a failover lands on a COLD local window \(no lastSend, no admissions recorded\): the first moments of degradation can burst up to the local limits on top of what Redis already admitted in the same window. It is transient and bounded by the per\-pod settings. And the probe is not one request: every concurrent caller passes primaryReady once the cooldown expires, so a dead Redis costs N concurrent timeouts per cooldown, not exactly one.
 
@@ -389,6 +398,45 @@ type Limiter interface {
     Acquire(ctx context.Context, engine, rawURL string) (release func(), err error)
 }
 ```
+
+<a name="Pinger"></a>
+## type Pinger
+
+Pinger is a backend that can be checked without doing any real work. redislimit.Limiter and the Reddit chain's redisstate.Store implement it.
+
+```go
+type Pinger interface {
+    Ping(ctx context.Context) error
+    // Unreachable reports whether err, the failure that opened the circuit,
+    // means the backend did not answer at all. Only then does a Ping that
+    // succeeds prove it is back: a backend that answered with an error (an
+    // ACL refusal, a full memory, a broken script) answers PING too, and the
+    // circuit must stay open until a real operation succeeds.
+    Unreachable(err error) bool
+}
+```
+
+<a name="RecoveryProbe"></a>
+## type RecoveryProbe
+
+RecoveryProbe ends an open circuit when nothing else will. A fail\-open circuit re\-tries its backend only when a request comes, so with no traffic \(at night\) it stays open long after the backend is back: on 2026\-12\-07 an 11 s Redis restart left the degraded gauge at 1 for 8.5 h. The probe pings the backend on the cooldown timer while the circuit is open instead.
+
+The zero value is ready to use.
+
+```go
+type RecoveryProbe struct {
+    // contains filtered or unexported fields
+}
+```
+
+<a name="RecoveryProbe.Start"></a>
+### func \(\*RecoveryProbe\) Start
+
+```go
+func (p *RecoveryProbe) Start(interval time.Duration, ping func(context.Context) error, up func())
+```
+
+Start pings every interval, in one goroutine, until ping succeeds, then calls up and stops. It also stops when ping returns ErrBackendClosed, so closing the client on shutdown ends it. Each ping gets interval as its deadline. A call while a probe runs does nothing. The cost is one ping per interval while the backend is down.
 
 <a name="ResolveError"></a>
 ## type ResolveError
