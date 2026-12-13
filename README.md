@@ -28,8 +28,9 @@ It gives the agent two MCP tools:
 |---|---|
 | **`web_search`** | Searches Google, Bing and DuckDuckGo through SearXNG and returns links with titles and snippets. Pass `site` to stay on one website. |
 | **`fetch_url`** | Opens any link and returns its content as clean text. |
+| **`send_feedback`** | Lets the agent report what went wrong (an error, a block page returned as content, a confusing parameter). Each report is a `WARN` log line, `mcp agent feedback`, with the call's `request_id`. |
 
-The agent calls `web_search`, picks links, then calls `fetch_url`. `fetch_url` is always there; `web_search` appears once a searcher is configured (SearXNG, [TinyFish](docs/configuration.md#search-failover), or both).
+The agent calls `web_search`, picks links, then calls `fetch_url`. `fetch_url` and `send_feedback` are always there; `web_search` appears once a searcher is configured (SearXNG, [TinyFish](docs/configuration.md#search-failover), or both).
 
 <a id="what-it-reads"></a>`fetch_url` has a dedicated engine for these sites, mostly reading their public APIs, so the agent gets all of it, not just what a browser shows:
 
