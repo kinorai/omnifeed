@@ -72,6 +72,7 @@ func TestSendFeedback_RefusesBadInput(t *testing.T) {
 	cases := map[string]map[string]any{
 		"missing feedback":    {},
 		"empty feedback":      {"feedback": ""},
+		"blank feedback":      {"feedback": " \n\t"},
 		"feedback too long":   {"feedback": strings.Repeat("a", MaxFeedbackChars+1)},
 		"context not object":  {"feedback": "x", "context": "fetch_url"},
 		"context over 8 KB":   {"feedback": "x", "context": map[string]any{"page": strings.Repeat("a", maxFeedbackContextBytes)}},
@@ -100,7 +101,7 @@ func TestSendFeedback_AcceptsAtCap(t *testing.T) {
 
 func TestSendFeedback_Annotations(t *testing.T) {
 	tool := SendFeedback(slog.Default())
-	for _, hint := range []string{"readOnlyHint", "destructiveHint", "openWorldHint"} {
+	for _, hint := range []string{"readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"} {
 		if tool.Annotations[hint] != false {
 			t.Errorf("%s: got %v, want false", hint, tool.Annotations[hint])
 		}

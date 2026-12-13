@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/kinorai/omnifeed/internal/transport/mcp"
@@ -24,8 +25,9 @@ const (
 // Braintrust's MCP server's (docs.braintrust.dev/integrations/developer-tools/mcp):
 // `feedback` text plus an optional `context` object naming the tool and the
 // arguments that misbehaved. Each report is one WARN line, "mcp agent
-// feedback", so the weekly log sweep reads it with the other warnings and
-// request_id joins it to the call it reports on.
+// feedback", so the weekly log sweep reads it with the other warnings. The
+// line's own request_id is the send_feedback call's; the request_id the agent
+// copies into `context` is what joins it to the call it reports on.
 func SendFeedback(logger *slog.Logger) mcp.Tool {
 	return mcp.Tool{
 		Name: "send_feedback",
@@ -63,7 +65,7 @@ func SendFeedback(logger *slog.Logger) mcp.Tool {
 		},
 		Handle: func(ctx context.Context, args map[string]any) (mcp.ToolResult, error) {
 			feedback, _ := args["feedback"].(string)
-			if feedback == "" {
+			if strings.TrimSpace(feedback) == "" {
 				return mcp.ToolResult{}, mcp.InvalidParams("missing required argument: feedback")
 			}
 			if utf8.RuneCountInString(feedback) > MaxFeedbackChars {

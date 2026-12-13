@@ -22,13 +22,13 @@ X posts, YouTube transcripts, GitHub issues, or any other page. It runs on your 
 on <a href="https://github.com/searxng/searxng">SearXNG</a> and <a href="https://github.com/unclecode/crawl4ai">crawl4ai</a>.
 </p>
 
-It gives the agent two MCP tools:
+It gives the agent three MCP tools:
 
 | Tool | What it does |
 |---|---|
 | **`web_search`** | Searches Google, Bing and DuckDuckGo through SearXNG and returns links with titles and snippets. Pass `site` to stay on one website. |
 | **`fetch_url`** | Opens any link and returns its content as clean text. |
-| **`send_feedback`** | Lets the agent report what went wrong (an error, a block page returned as content, a confusing parameter). Each report is a `WARN` log line, `mcp agent feedback`, with the call's `request_id`. |
+| **`send_feedback`** | Lets the agent report what went wrong (an error, a block page returned as content, a confusing parameter). Each report is a `WARN` log line, `mcp agent feedback`; the `request_id` the agent copies into its `context` joins it to the call it reports on. |
 
 The agent calls `web_search`, picks links, then calls `fetch_url`. `fetch_url` and `send_feedback` are always there; `web_search` appears once a searcher is configured (SearXNG, [TinyFish](docs/configuration.md#search-failover), or both).
 
