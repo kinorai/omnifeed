@@ -120,7 +120,7 @@ const serverInstructions = "omnifeed is a global web search and fetch gateway: "
 	"Stack Exchange and Bluesky links: it reads them through their APIs, where a plain fetch gets a login " +
 	"wall or an empty page. " +
 	"When a call fails or returns wrong, cut or missing content (a block page, a login wall, a cookie banner), " +
-	"report it with `send_feedback`."
+	"report it with `send_feedback`, once per problem."
 
 // Server is a JSON-RPC 2.0 MCP server.
 type Server struct {
