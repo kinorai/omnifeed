@@ -52,6 +52,7 @@ type Fetcher struct {
 	shared          SharedState
 	onSharedError   func(op string, err error)
 	onSharedDown    func(down bool)
+	sharedCooldown  time.Duration // defaultSharedCooldown; tests shorten it
 	sharedMu        sync.Mutex
 	sharedDownUntil time.Time
 	sharedProbe     httpx.RecoveryProbe
@@ -121,7 +122,8 @@ type FetcherConfig struct {
 func NewFetcher(cfg FetcherConfig) *Fetcher {
 	f := &Fetcher{browser: cfg.Browser, quota: cfg.Quota,
 		cooldown: cfg.Cooldown, onOutcome: cfg.OnOutcome, onState: cfg.OnState, onBudget: cfg.OnBudget, onInPage: cfg.OnInPage,
-		shared: cfg.Shared, onSharedError: cfg.OnSharedError, onSharedDown: cfg.OnSharedDown}
+		shared: cfg.Shared, onSharedError: cfg.OnSharedError, onSharedDown: cfg.OnSharedDown,
+		sharedCooldown: defaultSharedCooldown}
 	if f.cooldown <= 0 {
 		f.cooldown = DefaultMethodCooldown
 	}
@@ -267,7 +269,7 @@ func (f *Fetcher) sharedDone(op string, err error) {
 	f.sharedMu.Lock()
 	was := !f.sharedDownUntil.IsZero()
 	if err != nil {
-		f.sharedDownUntil = f.clock().Add(sharedCooldown)
+		f.sharedDownUntil = f.clock().Add(f.sharedCooldown)
 	} else {
 		f.sharedDownUntil = time.Time{}
 	}
@@ -280,8 +282,8 @@ func (f *Fetcher) sharedDone(op string, err error) {
 	}
 	// Only a call re-tries the shared state, and none may come for hours (at
 	// night), so the probe is what ends the per-pod state once Redis answers.
-	if p, ok := f.shared.(httpx.Pinger); ok && err != nil && !was {
-		f.sharedProbe.Start(sharedCooldown, p.Ping, func() { f.sharedDone("probe", nil) })
+	if p, ok := f.shared.(httpx.Pinger); ok && err != nil && !was && p.Unreachable(err) {
+		f.sharedProbe.Start(f.sharedCooldown, p.Ping, func() { f.sharedDone("probe", nil) })
 	}
 }
 

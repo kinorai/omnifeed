@@ -24,9 +24,10 @@ const defaultLimiterCooldown = 30 * time.Second
 //
 // On the first ErrLimiterUnavailable the circuit opens: this acquire and every
 // later one are served by Fallback until Cooldown elapses, then the next
-// acquire probes Primary again. When Primary is a Pinger, a RecoveryProbe also
-// pings it every Cooldown while the circuit is open, so the circuit closes (and
-// OnDegraded(false) fires) even when no acquire comes. Context errors are the
+// acquire probes Primary again. When Primary is a Pinger and did not answer at
+// all, a RecoveryProbe also pings it every Cooldown while the circuit is open,
+// so the circuit closes (and OnDegraded(false) fires) even when no acquire
+// comes. Context errors are the
 // caller's own timeout, not backend health, so they pass through and leave the
 // circuit alone.
 //
@@ -79,7 +80,7 @@ func (f *FallbackLimiter) Acquire(ctx context.Context, engine, rawURL string) (f
 	case errors.Is(err, ErrLimiterUnavailable):
 		// The backend is down, not the request: serve THIS acquire from the
 		// fallback so the caller never sees the failure.
-		f.markDown()
+		f.markDown(err)
 		return f.Fallback.Acquire(ctx, engine, rawURL)
 	default:
 		// Context errors and anything else the primary chose to report are the
@@ -128,14 +129,14 @@ func (f *FallbackLimiter) primaryReady() bool {
 	return f.downUntil.IsZero() || !f.clock().Before(f.downUntil)
 }
 
-func (f *FallbackLimiter) markDown() {
+func (f *FallbackLimiter) markDown(err error) {
 	f.mu.Lock()
 	first := f.downUntil.IsZero()
 	f.downUntil = f.clock().Add(f.cooldown())
 	f.mu.Unlock()
 	if first {
 		f.notify(true)
-		if p, ok := f.Primary.(Pinger); ok {
+		if p, ok := f.Primary.(Pinger); ok && p.Unreachable(err) {
 			f.probe.Start(f.cooldown(), p.Ping, f.markUp)
 		}
 	}

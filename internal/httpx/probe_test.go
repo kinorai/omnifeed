@@ -62,8 +62,11 @@ func TestRecoveryProbeStopsWhenTheBackendIsClosed(t *testing.T) {
 // pingStub is a primary that also answers Ping, so the FallbackLimiter probes it.
 type pingStub struct {
 	stubLimiter
-	pingErr atomic.Pointer[error]
+	pingErr  atomic.Pointer[error]
+	answered bool // the failure was an error reply, not a dead backend
 }
+
+func (s *pingStub) Unreachable(error) bool { return !s.answered }
 
 func (s *pingStub) Ping(context.Context) error {
 	if e := s.pingErr.Load(); e != nil {
@@ -101,5 +104,30 @@ func TestFallbackLimiterProbesWithoutTraffic(t *testing.T) {
 	waitFor(t, "the circuit to close", func() bool { return events.Load() == 11 && f.probe.stopped() })
 	if !f.primaryReady() {
 		t.Fatal("the circuit is still open after the probe succeeded")
+	}
+}
+
+// A backend that answered with an error (an ACL refusal, a full memory) also
+// answers PING, so a PING cannot prove it is fixed: no probe starts, and the
+// circuit stays open until a real acquire succeeds.
+func TestFallbackLimiterDoesNotProbeAnAnsweredError(t *testing.T) {
+	primary := &pingStub{name: "primary", err: ErrLimiterUnavailable, answered: true}
+	var ups atomic.Int32
+	f := &FallbackLimiter{
+		Primary:  primary,
+		Fallback: &stubLimiter{name: "fallback"},
+		Cooldown: time.Millisecond,
+		OnDegraded: func(d bool) {
+			if !d {
+				ups.Add(1)
+			}
+		},
+	}
+	if _, err := f.Acquire(context.Background(), "crawl4ai", "https://example.com/"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	if ups.Load() != 0 || !f.probe.stopped() {
+		t.Fatalf("ups = %d, probe stopped = %v: a PING closed a circuit an error reply opened", ups.Load(), f.probe.stopped())
 	}
 }

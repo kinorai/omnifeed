@@ -421,3 +421,11 @@ func noncePrefix() string {
 	}
 	return hex.EncodeToString(b[:])
 }
+
+// Unreachable reports whether err means Redis did not answer at all
+// (httpx.Pinger). An error reply (NOPERM, OOM, a script error) is not: PING
+// would succeed while the real operation still fails.
+func (l *Limiter) Unreachable(err error) bool {
+	var reply redis.Error
+	return !errors.As(err, &reply)
+}
