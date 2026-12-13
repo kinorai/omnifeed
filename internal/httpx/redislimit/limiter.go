@@ -317,6 +317,18 @@ func (l *Limiter) Penalize(rawURL string, d time.Duration) {
 	l.bump(nextKey, d, "penalize")
 }
 
+// Ping checks that Redis answers, for the FallbackLimiter's recovery probe
+// (httpx.Pinger). A closed client is httpx.ErrBackendClosed, which ends the
+// probe on shutdown. Not counted in OnError: the probe only runs while the
+// failure that opened the circuit is already counted.
+func (l *Limiter) Ping(ctx context.Context) error {
+	err := l.cfg.Client.Ping(ctx).Err()
+	if errors.Is(err, redis.ErrClosed) {
+		return httpx.ErrBackendClosed
+	}
+	return err
+}
+
 // bump pushes the next admission for one host to at least d from now, and
 // reports a backend failure under the given op label.
 func (l *Limiter) bump(nextKey string, d time.Duration, op string) {

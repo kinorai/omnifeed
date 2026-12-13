@@ -13,8 +13,10 @@ package redisstate
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/kinorai/omnifeed/internal/httpx"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -88,4 +90,15 @@ func (s *Store) Hold(ctx context.Context, method string, d time.Duration) error 
 // Clear ends the hold on method for every replica.
 func (s *Store) Clear(ctx context.Context, method string) error {
 	return clear.Run(ctx, s.client, []string{s.key(method)}).Err()
+}
+
+// Ping checks that Redis answers, for the chain's recovery probe
+// (httpx.Pinger). A closed client is httpx.ErrBackendClosed, which ends the
+// probe on shutdown.
+func (s *Store) Ping(ctx context.Context) error {
+	err := s.client.Ping(ctx).Err()
+	if errors.Is(err, redis.ErrClosed) {
+		return httpx.ErrBackendClosed
+	}
+	return err
 }

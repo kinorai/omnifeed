@@ -3,6 +3,7 @@ package redislimit
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -475,4 +476,59 @@ func TestAcquireFailsFastWhenWaitExceedsTheBudget(t *testing.T) {
 		t.Fatalf("budget_exceeded wait = %v, want ~0 (nothing was slept)", waits[0])
 	}
 	assertTTLs(t, m)
+}
+
+// A Redis outage with no traffic after it must still end: nothing acquires at
+// night, so only the circuit's own probe can see Redis answer again and send
+// OnDegraded(false). Without it the degraded gauge stayed at 1 for 8.5 h after
+// an 11 s Redis restart (2026-12-07).
+func TestFallbackRecoversWithoutTraffic(t *testing.T) {
+	primary, m, _ := newFixture(t, Config{MaxConcurrent: 4})
+	var mu sync.Mutex
+	var events []bool
+	f := &httpx.FallbackLimiter{
+		Primary:  primary,
+		Fallback: &countingLimiter{},
+		Cooldown: 20 * time.Millisecond,
+		OnDegraded: func(down bool) {
+			mu.Lock()
+			events = append(events, down)
+			mu.Unlock()
+		},
+	}
+
+	m.Close()
+	if _, err := f.Acquire(context.Background(), "crawl4ai", "https://example.com/a"); err != nil {
+		t.Fatalf("acquire while Redis is down: %v", err)
+	}
+	if err := m.Restart(); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		got := fmt.Sprint(events)
+		mu.Unlock()
+		if got == "[true false]" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("OnDegraded events = %s, want [true false] with no acquire after the outage", got)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// A closed client is ErrBackendClosed, the error that ends the recovery probe
+// on shutdown.
+func TestPingOnClosedClientIsBackendClosed(t *testing.T) {
+	l, _, _ := newFixture(t, Config{MaxConcurrent: 1})
+	if err := l.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping on a live Redis: %v", err)
+	}
+	_ = l.cfg.Client.Close()
+	if err := l.Ping(context.Background()); !errors.Is(err, httpx.ErrBackendClosed) {
+		t.Fatalf("Ping on a closed client = %v, want httpx.ErrBackendClosed", err)
+	}
 }

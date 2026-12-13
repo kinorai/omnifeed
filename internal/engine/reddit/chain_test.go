@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/kinorai/omnifeed/internal/domain"
+	"github.com/kinorai/omnifeed/internal/engine/reddit/redisstate"
+	"github.com/redis/go-redis/v9"
 )
 
 // chainFixture fakes Reddit for both direct methods: the client-ID method
@@ -371,5 +375,52 @@ func TestChainMoreChildrenSkipsBrowser(t *testing.T) {
 	}
 	if browser := f.methods[1]; !browser.until().IsZero() {
 		t.Errorf("browser held until %v, want it untouched", browser.until())
+	}
+}
+
+// A Redis outage with no Reddit call after it must still end: only the chain's
+// own probe can see Redis answer again and report the shared state back up.
+// Without it the reddit_methods gauge stayed at 1 for 8.5 h after an 11 s Redis
+// restart (2026-12-07).
+func TestChainSharedStateRecoversWithoutTraffic(t *testing.T) {
+	old := sharedCooldown
+	sharedCooldown = 20 * time.Millisecond
+	t.Cleanup(func() { sharedCooldown = old })
+
+	m := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: m.Addr(), MaxRetries: -1, DialTimeout: 200 * time.Millisecond})
+	t.Cleanup(func() { _ = client.Close() })
+
+	fx := &chainFixture{status: map[string]int{}, hits: map[string]int{}}
+	f := newChainFetcher(t, fx)
+	f.shared = redisstate.New(client, "omnifeed:ratelimit")
+	var mu sync.Mutex
+	var degraded []bool
+	f.onSharedDown = func(down bool) {
+		mu.Lock()
+		degraded = append(degraded, down)
+		mu.Unlock()
+	}
+
+	m.Close()
+	if err := fetchThread(t, f); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Restart(); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		got := fmt.Sprint(degraded)
+		mu.Unlock()
+		if got == "[true false]" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("degraded = %s, want [true false] with no call after the outage", got)
+		}
+		time.Sleep(5 * time.Millisecond)
 	}
 }

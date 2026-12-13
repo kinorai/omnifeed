@@ -110,7 +110,7 @@ type SharedState interface {
 // sharedCooldown is how long the chain uses only its own memory after the
 // shared state failed, before it tries it again. A dead Redis then costs one
 // timeout per cooldown, not one per call, as with the rate limiters.
-const sharedCooldown = 30 * time.Second
+var sharedCooldown = 30 * time.Second // a var so tests can shorten it
 
 // failover reports whether err is one the next method can get around: Reddit
 // refused this method's access (blocked, challenge, rate limit, refused
