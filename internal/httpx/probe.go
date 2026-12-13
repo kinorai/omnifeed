@@ -15,6 +15,12 @@ var ErrBackendClosed = errors.New("backend client closed")
 // redislimit.Limiter and the Reddit chain's redisstate.Store implement it.
 type Pinger interface {
 	Ping(ctx context.Context) error
+	// Unreachable reports whether err, the failure that opened the circuit,
+	// means the backend did not answer at all. Only then does a Ping that
+	// succeeds prove it is back: a backend that answered with an error (an
+	// ACL refusal, a full memory, a broken script) answers PING too, and the
+	// circuit must stay open until a real operation succeeds.
+	Unreachable(err error) bool
 }
 
 // RecoveryProbe ends an open circuit when nothing else will. A fail-open

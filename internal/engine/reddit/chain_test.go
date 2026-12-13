@@ -319,7 +319,7 @@ func TestChainSharedStateFailsOpen(t *testing.T) {
 	if fmt.Sprint(shared.calls) != "[read]" || fmt.Sprint(errs) != "[read]" {
 		t.Errorf("calls = %v errs = %v, want one read, then no call during the cooldown", shared.calls, errs)
 	}
-	clk = clk.Add(sharedCooldown)
+	clk = clk.Add(f.sharedCooldown)
 	shared.err = nil
 	if err := fetchThread(t, f); err != nil {
 		t.Fatal(err)
@@ -383,10 +383,6 @@ func TestChainMoreChildrenSkipsBrowser(t *testing.T) {
 // Without it the reddit_methods gauge stayed at 1 for 8.5 h after an 11 s Redis
 // restart (2026-12-07).
 func TestChainSharedStateRecoversWithoutTraffic(t *testing.T) {
-	old := sharedCooldown
-	sharedCooldown = 20 * time.Millisecond
-	t.Cleanup(func() { sharedCooldown = old })
-
 	m := miniredis.RunT(t)
 	client := redis.NewClient(&redis.Options{Addr: m.Addr(), MaxRetries: -1, DialTimeout: 200 * time.Millisecond})
 	t.Cleanup(func() { _ = client.Close() })
@@ -394,6 +390,7 @@ func TestChainSharedStateRecoversWithoutTraffic(t *testing.T) {
 	fx := &chainFixture{status: map[string]int{}, hits: map[string]int{}}
 	f := newChainFetcher(t, fx)
 	f.shared = redisstate.New(client, "omnifeed:ratelimit")
+	f.sharedCooldown = 20 * time.Millisecond
 	var mu sync.Mutex
 	var degraded []bool
 	f.onSharedDown = func(down bool) {

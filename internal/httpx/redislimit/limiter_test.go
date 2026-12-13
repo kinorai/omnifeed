@@ -532,3 +532,26 @@ func TestPingOnClosedClientIsBackendClosed(t *testing.T) {
 		t.Fatalf("Ping on a closed client = %v, want httpx.ErrBackendClosed", err)
 	}
 }
+
+// Only a Redis that did not answer is worth a PING probe: an error reply
+// (here every command refused, as with a lost ACL permission) would pass PING
+// while acquires still fail.
+func TestUnreachableTellsADeadRedisFromAnErrorReply(t *testing.T) {
+	l, m, _ := newFixture(t, Config{MaxConcurrent: 4})
+
+	m.SetError("NOPERM this user has no permissions to run the 'evalsha' command")
+	_, err := l.Acquire(context.Background(), "crawl4ai", "https://example.com/a")
+	if !errors.Is(err, httpx.ErrLimiterUnavailable) {
+		t.Fatalf("err = %v, want ErrLimiterUnavailable", err)
+	}
+	if l.Unreachable(err) {
+		t.Fatalf("Unreachable(%v) = true, want false for an error reply", err)
+	}
+
+	m.SetError("")
+	m.Close()
+	_, err = l.Acquire(context.Background(), "crawl4ai", "https://example.com/b")
+	if !l.Unreachable(err) {
+		t.Fatalf("Unreachable(%v) = false, want true for a dead Redis", err)
+	}
+}
