@@ -12,10 +12,19 @@ Package tools defines the MCP tools this proxy exposes — fetch\_url and web\_s
 
 - [Constants](<#constants>)
 - [func FetchURL\(reg engine.Dispatcher, defaults reddit.Options, metrics \*observability.Metrics, defaultMaxChars int, xTimelines, ytComments bool\) mcp.Tool](<#FetchURL>)
+- [func SendFeedback\(logger \*slog.Logger\) mcp.Tool](<#SendFeedback>)
 - [func WebSearch\(searcher domain.Searcher, maxResults int, metrics \*observability.Metrics\) mcp.Tool](<#WebSearch>)
 
 
 ## Constants
+
+<a name="MaxFeedbackChars"></a>MaxFeedbackChars bounds a send\_feedback report; maxFeedbackContextBytes bounds its serialized context. A report that needs more is a report that pastes a page: the request id and the URL find it in the logs instead.
+
+```go
+const (
+    MaxFeedbackChars = 4000
+)
+```
 
 <a name="MaxFetchChars"></a>MaxFetchChars is the ceiling on fetch\_url's \`max\_chars\`, and the value declared to clients as \`anthropic/maxResultSizeChars\`. 500000 is the maximum that annotation accepts, so a caller can never ask for more text than the client is willing to render.
 
@@ -31,6 +40,15 @@ func FetchURL(reg engine.Dispatcher, defaults reddit.Options, metrics *observabi
 ```
 
 FetchURL returns the \`fetch\_url\` tool: URL → LLM\-friendly content via the engine registry \(a dedicated engine per supported site, crawl4ai fallback for the rest\). defaultMaxChars caps markdown content when the caller omits \`max\_chars\` \(0 = unlimited\); it comes from OMNIFEED\_FETCH\_MAX\_CHARS. xTimelines is whether the Twitter engine has an RSSHub, so X search and profiles work. ytComments is whether the YouTube engine has an API key, so video pages carry comments.
+
+<a name="SendFeedback"></a>
+## func SendFeedback
+
+```go
+func SendFeedback(logger *slog.Logger) mcp.Tool
+```
+
+SendFeedback returns the \`send\_feedback\` tool: the calling agent reports what went wrong with this server \(an error, a block page returned as content, a confusing parameter, a missing capability\). The shape is Braintrust's MCP server's \(docs.braintrust.dev/integrations/developer\-tools/mcp\): \`feedback\` text plus an optional \`context\` object naming the tool and the arguments that misbehaved. Each report is one WARN line, "mcp agent feedback", so the weekly log sweep reads it with the other warnings. The line's own request\_id is the send\_feedback call's; the request\_id the agent copies into \`context\` is what joins it to the call it reports on.
 
 <a name="WebSearch"></a>
 ## func WebSearch
