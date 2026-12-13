@@ -2,10 +2,12 @@ package redisstate
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/kinorai/omnifeed/internal/httpx"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -76,5 +78,18 @@ func TestUnreachableRedisReturnsAnError(t *testing.T) {
 	}
 	if err := s.Hold(context.Background(), "session", time.Minute); err == nil {
 		t.Error("Hold on a closed Redis must fail")
+	}
+}
+
+// A closed client is ErrBackendClosed, the error that ends the chain's recovery
+// probe on shutdown.
+func TestPingOnClosedClientIsBackendClosed(t *testing.T) {
+	s, _ := newStore(t)
+	if err := s.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping on a live Redis: %v", err)
+	}
+	_ = s.client.Close()
+	if err := s.Ping(context.Background()); !errors.Is(err, httpx.ErrBackendClosed) {
+		t.Fatalf("Ping on a closed client = %v, want httpx.ErrBackendClosed", err)
 	}
 }

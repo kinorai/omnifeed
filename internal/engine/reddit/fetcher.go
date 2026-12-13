@@ -54,6 +54,7 @@ type Fetcher struct {
 	onSharedDown    func(down bool)
 	sharedMu        sync.Mutex
 	sharedDownUntil time.Time
+	sharedProbe     httpx.RecoveryProbe
 
 	now func() time.Time // the clock, nil meaning time.Now (tests set it)
 }
@@ -276,6 +277,11 @@ func (f *Fetcher) sharedDone(op string, err error) {
 	}
 	if now := err != nil; now != was && f.onSharedDown != nil {
 		f.onSharedDown(now)
+	}
+	// Only a call re-tries the shared state, and none may come for hours (at
+	// night), so the probe is what ends the per-pod state once Redis answers.
+	if p, ok := f.shared.(httpx.Pinger); ok && err != nil && !was {
+		f.sharedProbe.Start(sharedCooldown, p.Ping, func() { f.sharedDone("probe", nil) })
 	}
 }
 

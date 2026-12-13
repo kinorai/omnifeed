@@ -24,8 +24,11 @@ const defaultLimiterCooldown = 30 * time.Second
 //
 // On the first ErrLimiterUnavailable the circuit opens: this acquire and every
 // later one are served by Fallback until Cooldown elapses, then the next
-// acquire probes Primary again. Context errors are the caller's own timeout,
-// not backend health, so they pass through and leave the circuit alone.
+// acquire probes Primary again. When Primary is a Pinger, a RecoveryProbe also
+// pings it every Cooldown while the circuit is open, so the circuit closes (and
+// OnDegraded(false) fires) even when no acquire comes. Context errors are the
+// caller's own timeout, not backend health, so they pass through and leave the
+// circuit alone.
 //
 // Two costs of failing open, both accepted. Fallback keeps its own state, so a
 // failover lands on a COLD local window (no lastSend, no admissions recorded):
@@ -54,6 +57,8 @@ type FallbackLimiter struct {
 
 	mu        sync.Mutex
 	downUntil time.Time // zero when healthy
+
+	probe RecoveryProbe
 }
 
 var _ Limiter = (*FallbackLimiter)(nil)
@@ -130,6 +135,9 @@ func (f *FallbackLimiter) markDown() {
 	f.mu.Unlock()
 	if first {
 		f.notify(true)
+		if p, ok := f.Primary.(Pinger); ok {
+			f.probe.Start(f.cooldown(), p.Ping, f.markUp)
+		}
 	}
 }
 
