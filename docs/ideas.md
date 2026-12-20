@@ -13,6 +13,29 @@ ref, nobody can recover the code.
 
 ---
 
+## A `send_feedback` MCP tool for agents to report problems
+
+**Status.** Removed 2026-12-20, the week it shipped (v0.45.0).
+**Code.** `efa0c84` and `6e3c2c9` (`internal/transport/mcp/tools/feedback.go`).
+
+### The idea
+
+From Braintrust's advice to MCP authors: a `send_feedback` tool, so an agent reports a
+failed or wrong call (a block page, a login wall) as one `WARN` log line,
+`mcp agent feedback`, that the weekly log sweep reads.
+
+### Why it was removed
+
+Max was not sure it was worth one more tool in every agent's context. The failures it
+would report already show in the logs and metrics omnifeed writes for each fetch.
+
+### What would justify bringing it back
+
+A class of failure omnifeed cannot see on its own, such as a page that comes back as a
+success but is wrong, showing up often enough in agent sessions.
+
+---
+
 ## Recognize the challenge wait's timeout by its selector
 
 **Status.** To do, noted 2026-10-25 (review of the crawl4ai 0.9.5 upgrade).

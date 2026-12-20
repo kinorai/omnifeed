@@ -66,7 +66,7 @@ internal/
                  merge interleaves; chains nest
   transport/
     mcp/         MCP server (stdio + Streamable HTTP) — pure JSON-RPC transport
-      tools/     fetch_url, web_search + send_feedback tool constructors (bind ports → tools)
+      tools/     fetch_url + web_search tool constructors (bind ports → tools)
     openwebui/   POST /crawl (Open WebUI external-loader contract)
     searchapi/   POST /search (REST mirror of the web_search tool)
   auth/          Authenticator (shared bearer / always-allow)

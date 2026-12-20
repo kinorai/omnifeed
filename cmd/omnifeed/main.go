@@ -422,7 +422,6 @@ func run(cfg config.Config, logger *slog.Logger) error {
 	if searcher != nil {
 		mcpTools = append(mcpTools, tools.WebSearch(searcher, cfg.SearchMaxResults, metrics))
 	}
-	mcpTools = append(mcpTools, tools.SendFeedback(logger))
 
 	// --- MCP stdio mode short-circuits everything else ---
 
