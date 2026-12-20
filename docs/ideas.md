@@ -15,7 +15,7 @@ ref, nobody can recover the code.
 
 ## A `send_feedback` MCP tool for agents to report problems
 
-**Status.** Removed 2026-12-20, the week it shipped (v0.45.0).
+**Status.** Removed 2026-12-20, a week after it shipped in v0.45.0 (2026-12-13).
 **Code.** `efa0c84` and `6e3c2c9` (`internal/transport/mcp/tools/feedback.go`).
 
 ### The idea
