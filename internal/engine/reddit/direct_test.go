@@ -3,6 +3,7 @@ package reddit
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kinorai/omnifeed/internal/domain"
 )
 
 // roundTrip fakes Reddit for the direct client: it records each request and
@@ -183,6 +186,36 @@ func TestDirectTokenMode(t *testing.T) {
 	want := []string{"oauth.reddit.com Bearer tok1", "oauth.reddit.com Bearer tok1", "oauth.reddit.com Bearer tok2"}
 	if fmt.Sprint(calls) != fmt.Sprint(want) || tokens != 2 {
 		t.Errorf("calls = %v (tokens %d), want %v (tokens 2)", calls, tokens, want)
+	}
+}
+
+// A token request that fails for Reddit's own reasons (rate limit, outage,
+// an HTML error page) is not a refused client ID: only a refusal is http_403,
+// the kind that reads as "this credential is bad".
+func TestDirectTokenFailureKinds(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		body   string
+		header map[string]string
+		want   domain.FailureKind
+		after  time.Duration
+	}{
+		{"refused", 401, `{"message":"Unauthorized","error":401}`, nil, domain.KindHTTP403, 0},
+		{"refused on 200", 200, `{"error":"unauthorized_client"}`, nil, domain.KindHTTP403, 0},
+		{"rate limited", 429, `{"message":"Too Many Requests"}`, map[string]string{"Retry-After": "30"}, domain.KindHTTP429, 30 * time.Second},
+		{"outage", 503, `<html>upstream connect error</html>`, nil, domain.KindUpstreamError, 0},
+		{"html on 200", 200, `<!doctype html><html>Reddit is down</html>`, nil, domain.KindUpstreamError, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rt := roundTrip(func(r *http.Request) *http.Response { return reply(r, tc.status, tc.body, tc.header) })
+			f := NewFetcher(FetcherConfig{ClientID: "app-id", UserAgent: "omnifeed/test", HTTP: &http.Client{Transport: rt}})
+			_, err := openFirst(t, f).FetchThread(context.Background(), "/r/news/comments/abc123/t/", 500, 20, "top", 3)
+			fe, ok := errors.AsType[*domain.FetchError](err)
+			if !ok || fe.Kind != tc.want || fe.RetryAfter != tc.after {
+				t.Fatalf("err = %v (%+v), want kind %s, retry after %v", err, fe, tc.want, tc.after)
+			}
+		})
 	}
 }
 
