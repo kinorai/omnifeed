@@ -32,8 +32,7 @@ const redditOrigin = "https://www.reddit.com"
 //   - browser reads the rendered thread page through a browser.Browser
 //     (crawl4ai's /execute_js), the only logged-out path left.
 //
-// OpenChain tries them in the configured order (see Chain). Open uses one
-// backend only: the first credential, else the browser.
+// OpenChain tries them in the configured order (see Chain).
 type Fetcher struct {
 	browser browser.Browser
 	quota   httpx.Limiter
