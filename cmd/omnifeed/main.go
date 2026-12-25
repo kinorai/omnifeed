@@ -93,7 +93,7 @@ func run(cfg config.Config, logger *slog.Logger) error {
 		logger.Info("tracing enabled", "service_name", cfg.OTelServiceName)
 	}
 
-	// --- HTTP client with retry, shared by both engines ---
+	// --- HTTP client with retry, shared by every engine ---
 
 	// One transport for every outbound client: a widened per-host idle pool so
 	// concurrent calls to the same upstream reuse connections instead of
@@ -440,8 +440,8 @@ func run(cfg config.Config, logger *slog.Logger) error {
 
 	// --- Auth (HTTP transports only; stdio inherits its parent process's
 	// trust). Fail closed: refuse to start the internet-facing transports
-	// without a token rather than silently allowing every request. The
-	// Cloudflare tunnel bypasses the nginx RFC1918 whitelist, so an empty key
+	// without a token rather than silently allowing every request. A tunnel
+	// or proxy in front can bypass any network allowlist, so an empty key
 	// would mean a fully unauthenticated public proxy. OMNIFEED_DEV_NO_AUTH=true is
 	// the explicit local-development opt-out.
 	var authn auth.Authenticator
