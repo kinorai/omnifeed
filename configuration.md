@@ -102,7 +102,7 @@ cannot check before they are fetched ([SECURITY.md](../SECURITY.md)).
 | `OMNIFEED_REDDIT_CLIENT_ID` | _(unset)_ | Client ID of a Reddit OAuth app, used with the installed-client grant: no secret and no Reddit account. It enables the `client_id` method: an app-only token (it lasts 24 h and is renewed on its own), then `oauth.reddit.com` directly. That gives one request per thread, live scores, the full comment tree, and 1000 requests per window. **Short-lived:** Reddit stopped taking new API requests on 2026-10-31, starts cutting off unregistered apps on 2027-01-12, and closes the public API in March 2027. |
 | `OMNIFEED_MAX_URLS_PER_REQUEST` | `30` | Cap on `urls[]` length |
 | `OMNIFEED_CRAWL_MAX_RESPONSE_MB` | `256` | Cap on the page content one `POST /crawl` response carries, summed over its documents. Documents are never cut: one that would cross the cap comes back as an error document asking to request that URL on its own. `0` disables the cap. |
-| `OMNIFEED_PER_DOMAIN_CONCURRENCY` | `2` | Max concurrent requests to one domain |
+| `OMNIFEED_PER_DOMAIN_CONCURRENCY` | `2` | Max concurrent requests to one domain. Must be at least 1. |
 | `OMNIFEED_PER_DOMAIN_DELAY` | `1500ms` | Minimum gap between requests to one domain |
 | `OMNIFEED_BLOCK_PRIVATE_IPS` | `true` | SSRF protection: refuses hosts that are, or resolve to, addresses that are not globally reachable, non-canonical IPv4 forms, `localhost` names and hosts that do not resolve. A host whose every address is `0.0.0.0` or `::`, the answer a DNS filter gives for a blocked name, is refused the same way but reported as [`dns_blocked`](errors.md), not `invalid_request`. Keep it on in production, and restrict crawl4ai's egress to public addresses too (see [SECURITY.md](../SECURITY.md)). |
 | `OMNIFEED_ALLOWED_ORIGINS` | _(unset)_ | Comma-separated browser `Origin` values, e.g. `https://app.example.com`, allowed to call the HTTP APIs cross-origin. Requests with no `Origin`, which covers every native MCP client, always pass, as do loopback origins such as the MCP inspector. Anything else gets **403**. This is the DNS-rebinding guard the MCP transport spec requires, applied to every HTTP endpoint. |
@@ -225,6 +225,8 @@ Generic crawls **don't scroll** by default. Scrolling costs seconds on every pag
 AI agents read the TOON (or JSON) body, not the response `_meta`, so thread headers state how complete the comment list is:
 
 - Hacker News `story`: `total_comments`, the live comments in Algolia's tree before any cap, and `truncated`, whether a cap dropped some of them.
+- Bluesky thread: `total_replies` and `truncated: true` when the 500-reply cap cut the
+  replies (absent otherwise).
 - Reddit `post`: `total_comments`, Reddit's `num_comments` (it counts deleted and removed comments, so it can exceed what is fetchable); `returned_comments`, the comments emitted; `hidden_more`, the sum of the remaining `more` gaps' counts; and `truncated`, true when a cap dropped comments or any gap is left unexpanded.
 
 `_meta` keeps its own fields (`comments`, `truncated_from`, `total_comments`, `gaps`) unchanged.
@@ -310,10 +312,13 @@ directly, in order, and stops at the first that answers:
    polls and link cards.
 2. **Embed syndication** (`cdn.syndication.twimg.com/tweet-result`). It cuts long posts at
    about 275 characters, so for those the engine asks **vxTwitter** for the full text. If
-   that fails too, the cut text is served with `text_truncated: true` in `_meta` and a
-   note in the body. vxTwitter alone is tried if syndication fails.
+   that fails too, the cut text is served with `text_truncated: true`, `partial: true` and
+   `partial_reason: text_truncated` in `_meta` and a note in the body, and the response
+   cache does not keep it. vxTwitter alone is tried if syndication fails.
 3. **crawl4ai** on the canonical `https://x.com/i/status/{id}`, which X renders for
-   logged-out readers. X's own error pages are rejected, not returned.
+   logged-out readers. X's own error pages are rejected, not returned. The page carries
+   `fallback_from: twitter` and `fallback_reason` in `_meta`, like any fallback render, and
+   is not cached.
 
 If every source fails, the error says **tweet unavailable** and why: not found (FxTwitter
 and a second source both answered 404: deleted, protected or suspended), blocked or rate
@@ -331,7 +336,7 @@ card, the X Article body, the self-thread numbered, and the top replies as
 `format: toon` or `json` for the same data structured. `_meta` carries `upstream`
 (`fxtwitter`, `syndication`, `syndication+vxtwitter`, `vxtwitter` or `crawl4ai`),
 `replies`, `reply_total`, `thread_posts` and `text_truncated`. Fetched posts are cached in
-process for 15 minutes.
+process for 15 minutes, unless their text is cut.
 
 FxTwitter, vxTwitter and the syndication endpoint are third-party or unofficial services X
 can break or pressure at any time. A self-hosted FxEmbed
@@ -355,12 +360,15 @@ dropped. A post the chain cannot load for another reason (a rate limit, an outag
 the item's text, author and date (no date on a repost: the item's is the reposter's),
 its counts are marked missing (`counts_missing: true` in JSON and TOON, no counts in the
 markdown header), and `_meta` gets `partial: true`, `partial_reason` and
-`unhydrated_posts`.
+`unhydrated_posts`. A post the chain loads with only a cut text (see step 2 above) is
+marked `text_truncated: true` in JSON and TOON and with a note in markdown, and `_meta`
+gets `partial: true`, `partial_reason: text_truncated` and `truncated_posts`.
 
 Output is markdown by default: a title line, then each post as its header line and body.
 `format: json` or `toon` returns `{kind, handle?, query?, posts[]}`, `kind` being `home`,
 `following`, `profile` or `search` and each post the same shape as a post's `post`, plus
-`counts_missing` when its counts did not load (absent counts otherwise mean 0).
+`counts_missing` when its counts did not load (absent counts otherwise mean 0) and
+`text_truncated` when its text is cut.
 `_meta` carries `kind`, `upstream: rsshub` and `posts`.
 
 The home and following timelines are the feed of the X account behind RSSHub, so they
@@ -582,7 +590,7 @@ Served at `/metrics` on `OMNIFEED_METRICS_ADDR`, default `:9090`, alongside the 
 | `omnifeed_response_chars` | histogram | `engine` | Engine output length before any `max_chars` truncation, successful crawls only |
 | `omnifeed_engine_fallbacks_total` | counter | `from_engine, reason` | Dedicated-engine failures re-crawled by the generic fallback. Block and rate reasons appear only for separate-host engines (GitHub, Hacker News, Bluesky, Stack Exchange, the App Store), see [Dedicated-engine fallback](#dedicated-engine-fallback) |
 | `omnifeed_searxng_unresponsive_engines_total` | counter | `engine, error` | Engines SearXNG reported unresponsive, per search. `error` is one of `timeout`, `captcha`, `suspended`, `too_many_requests`, `access_denied`, `error`, `unknown` |
-| `omnifeed_searxng_engine_results_total` | counter | `engine` | Result rows per SearXNG engine. A blocked engine keeps answering 200 with zero results, so its series goes flat while the rest of the pool moves. Alert on that divergence. Starts at 0 at startup for known engines (see below). Pair it with `absent_over_time()` all the same: an engine nothing names at startup has no series until a response names it |
+| `omnifeed_searxng_engine_results_total` | counter | `engine` | Result rows per SearXNG engine; a row several engines found counts for each of them. A blocked engine keeps answering 200 with zero results, so its series goes flat while the rest of the pool moves. Alert on that divergence. Starts at 0 at startup for known engines (see below). Pair it with `absent_over_time()` all the same: an engine nothing names at startup has no series until a response names it |
 | `omnifeed_searxng_queries_total` | counter | `scoped` | Queries **sent** to SearXNG after the limiter, the rate the engines see. Compare with `omnifeed_search_requests_total` to see what pacing refused |
 | `omnifeed_searxng_engine_zero_results_total` | counter | `engine` | Searches where one engine returned no rows **while the search had results**: a silent block, per engine. Excludes engines SearXNG reported unresponsive. Counts only engines seen answering before, so pair with `absent_over_time()` |
 | `omnifeed_searxng_empty_searches_total` | counter | `scoped` | Searches with zero results **and** no unresponsive-engine report. `scoped="true"` is a `site:` query, where silent blocks concentrate |

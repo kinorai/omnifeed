@@ -14,9 +14,9 @@ Package reddit implements the Reddit\-specific engine: fetches threads via the p
 - [Variables](<#variables>)
 - [func IsRedditURL\(rawURL string\) bool](<#IsRedditURL>)
 - [func IsShareURL\(rawURL string\) bool](<#IsShareURL>)
-- [func MergeExpanded\(thread \*Thread, newC \[\]Comment, newG \[\]Gap, requestedIDs \[\]string, usedGapIdx \[\]int\)](<#MergeExpanded>)
+- [func MergeExpanded\(thread \*Thread, newC \[\]Comment, newG \[\]Gap, returnedIDs \[\]string, usedGapIdx \[\]int\)](<#MergeExpanded>)
 - [func NormalizePermalink\(rawURL string\) \(string, error\)](<#NormalizePermalink>)
-- [func ParseMoreChildren\(raw \[\]byte, opts Options\) \(\[\]Comment, \[\]Gap, error\)](<#ParseMoreChildren>)
+- [func ParseMoreChildren\(raw \[\]byte, opts Options\) \(comments \[\]Comment, gaps \[\]Gap, returned \[\]string, err error\)](<#ParseMoreChildren>)
 - [func SessionExpiry\(cookie string\) \(time.Time, bool\)](<#SessionExpiry>)
 - [type Chain](<#Chain>)
   - [func \(c \*Chain\) Close\(ctx context.Context\) error](<#Chain.Close>)
@@ -128,10 +128,10 @@ IsShareURL reports whether rawURL is a Reddit share link needing resolution.
 ## func MergeExpanded
 
 ```go
-func MergeExpanded(thread *Thread, newC []Comment, newG []Gap, requestedIDs []string, usedGapIdx []int)
+func MergeExpanded(thread *Thread, newC []Comment, newG []Gap, returnedIDs []string, usedGapIdx []int)
 ```
 
-MergeExpanded folds newly\-fetched comments/gaps into the existing thread, dedupes by ID, removes fulfilled child IDs from the gaps that triggered the fetch, and drops gaps that no longer carry any children.
+MergeExpanded folds newly\-fetched comments/gaps into the existing thread, dedupes by ID, removes the child IDs Reddit sent back \(returnedIDs, see ParseMoreChildren\) from the gaps that triggered the fetch, and drops gaps that no longer carry any children. A requested ID Reddit did not send back stays in its gap: those replies are still missing.
 
 <a name="NormalizePermalink"></a>
 ## func NormalizePermalink
@@ -146,10 +146,10 @@ NormalizePermalink converts any reddit.com URL into the canonical /r/\{sub\}/com
 ## func ParseMoreChildren
 
 ```go
-func ParseMoreChildren(raw []byte, opts Options) ([]Comment, []Gap, error)
+func ParseMoreChildren(raw []byte, opts Options) (comments []Comment, gaps []Gap, returned []string, err error)
 ```
 
-ParseMoreChildren parses the /api/morechildren response: \{ json: \{ data: \{ things: \[...\] \} \} \}
+ParseMoreChildren parses the /api/morechildren response: \{ json: \{ errors: \[...\], data: \{ things: \[...\] \} \} \}. returned lists the ID of every thing Reddit sent back, removed comments and "more" stubs included: those are the requested IDs this round filled. A non\-empty errors array is Reddit refusing the round \(e.g. RATELIMIT\) behind an HTTP 200.
 
 <a name="SessionExpiry"></a>
 ## func SessionExpiry
@@ -331,7 +331,7 @@ Fetcher retrieves Reddit data. Reddit closed logged\-out .json in 2026, so every
 - client\_id and session call Reddit's JSON endpoints over plain HTTP with a credential \(see directClient\). Logged in, Go's net/http passes.
 - browser reads the rendered thread page through a browser.Browser \(crawl4ai's /execute\_js\), the only logged\-out path left.
 
-OpenChain tries them in the configured order \(see Chain\). Open uses one backend only: the first credential, else the browser.
+OpenChain tries them in the configured order \(see Chain\).
 
 ```go
 type Fetcher struct {

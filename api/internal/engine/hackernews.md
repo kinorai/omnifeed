@@ -104,7 +104,7 @@ Crawl fetches the HN item or feed behind rawURL from the Algolia API and returns
 func (*Engine) Matches(rawURL string) bool
 ```
 
-Matches claims the news.ycombinator.com URLs this engine renders: /item?id=N threads and the front\-page\-style feeds \(/, /news, /newest, /ask, /show\). Anything else \(user profiles, /jobs, …\) falls through to the generic fallback.
+Matches claims the news.ycombinator.com URLs this engine renders: /item?id=N threads and the front\-page\-style feeds \(/, /news, /front, /newest, /ask, /show\) on their first page. Anything else \(user profiles, /jobs, a later page or a past day of a feed, …\) falls through to the generic fallback.
 
 <a name="Engine.Name"></a>
 ### func \(\*Engine\) Name

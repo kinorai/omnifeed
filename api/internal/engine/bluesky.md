@@ -147,7 +147,11 @@ type Thread struct {
     // these a linked reply would arrive with no sight of what it answers.
     Ancestors []Post `json:"ancestors,omitempty" toon:"ancestors,omitempty"`
     Post      Post   `json:"post" toon:"post"`
-    Replies   []Post `json:"replies" toon:"replies"`
+    // TotalReplies and Truncated are set only when the reply cap cut the
+    // list: agents read the body, not _meta's truncated_from.
+    TotalReplies int    `json:"total_replies,omitempty" toon:"total_replies,omitempty"`
+    Truncated    bool   `json:"truncated,omitempty" toon:"truncated,omitempty"`
+    Replies      []Post `json:"replies" toon:"replies"`
 }
 ```
 
