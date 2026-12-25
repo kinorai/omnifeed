@@ -380,7 +380,7 @@ func (c *chainError) notFound() bool {
 // source's own classification.
 func (c *chainError) classify() error {
 	if c.notFound() {
-		return &domain.FetchError{Kind: domain.KindError, StatusCode: http.StatusNotFound,
+		return &domain.FetchError{Kind: domain.KindNotFound, StatusCode: http.StatusNotFound,
 			Err: fmt.Errorf("tweet unavailable: not found — deleted, protected, or its account suspended (%s)", c.summary())}
 	}
 	blocked := len(c.attempts) > 0
@@ -424,7 +424,9 @@ func isNotFound(err error) bool {
 	return errors.As(err, &fe) && fe.StatusCode == http.StatusNotFound
 }
 
-// notFoundError is a source's "no such post".
+// notFoundError is a source's "no such post". It stays KindError: one
+// source's 404 is not trusted (see notFound), so only classify's agreed
+// verdict carries KindNotFound.
 func notFoundError(source string) error {
 	return &domain.FetchError{Kind: domain.KindError, StatusCode: http.StatusNotFound,
 		Err: fmt.Errorf("%s: post not found", source)}
