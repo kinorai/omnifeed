@@ -29,6 +29,7 @@ func TestMatches(t *testing.T) {
 		"https://news.ycombinator.com/item?id=43307229",
 		"https://news.ycombinator.com/item/?id=43307229", // trailing slash
 		"https://news.ycombinator.com/news/",             // trailing slash
+		"https://news.ycombinator.com/news?p=1",          // the first page, spelled out
 	}
 	for _, u := range claim {
 		if !e.Matches(u) {

@@ -526,3 +526,17 @@ func TestMergeExpanded_KeepsUnreturnedIDs(t *testing.T) {
 		t.Errorf("gaps = %+v, want one gap with children [c d] and count 9", thread.Gaps)
 	}
 }
+
+// A gap's Count covers the whole branch, so the replies and the new gaps that
+// come back under a returned child leave it too: counted twice, hidden_more
+// would grow as the thread fills.
+func TestMergeExpanded_CountDropsByReturnedReplies(t *testing.T) {
+	thread := Thread{Gaps: []Gap{{Type: "more", ParentID: "a", Depth: 1, Count: 10, Children: []string{"b", "c", "d"}}}}
+	MergeExpanded(&thread,
+		[]Comment{{ID: "b", ParentID: "a"}, {ID: "b1", ParentID: "b"}, {ID: "b2", ParentID: "b1"}},
+		[]Gap{{Type: "more", ParentID: "b2", Depth: 4, Count: 3, Children: []string{"b3"}}},
+		[]string{"b", "b1", "b2", "b3"}, []int{0})
+	if len(thread.Gaps) != 2 || thread.Gaps[0].Count != 4 || thread.Gaps[1].Count != 3 {
+		t.Errorf("gaps = %+v, want counts 4 and 3 (10 less 3 comments and a gap of 3)", thread.Gaps)
+	}
+}

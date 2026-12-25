@@ -536,9 +536,13 @@ func TestFallbackSyndicationTruncated(t *testing.T) {
 		"/tweet-result?id=" + id: ok(fixture(t, "synd_long_quote.json")),
 		"/Twitter/status/" + id:  failing,
 	})
-	doc, err := newEngine(srv, nil).Crawl(context.Background(), "https://x.com/tuakdotsol/status/"+id, domain.EngineOptions{})
+	e := newEngine(srv, nil)
+	doc, err := e.Crawl(context.Background(), "https://x.com/tuakdotsol/status/"+id, domain.EngineOptions{})
 	if err != nil {
 		t.Fatalf("Crawl: %v", err)
+	}
+	if _, ok := e.cache.get(id); ok {
+		t.Error("the engine's own cache kept the cut text, want the next call to try FxTwitter again")
 	}
 	if doc.Metadata["upstream"] != "syndication" || doc.Metadata["text_truncated"] != "true" {
 		t.Errorf("metadata = %v", doc.Metadata)
@@ -622,6 +626,9 @@ func TestFallbackGenericOnCanonicalURL(t *testing.T) {
 	// A page render is a stand-in, like the registry's fallback: never cached.
 	if doc.Metadata[domain.FallbackFromKey] != "twitter" {
 		t.Errorf("fallback_from = %q, want twitter", doc.Metadata[domain.FallbackFromKey])
+	}
+	if doc.Metadata["fallback_reason"] == "" {
+		t.Error("fallback_reason is empty, want why the APIs failed")
 	}
 
 	// A caller that asked for TOON/JSON parses the reply: no markdown page

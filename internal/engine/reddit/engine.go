@@ -324,6 +324,10 @@ func (e *Engine) resolveOptions(eo domain.EngineOptions) Options {
 func (e *Engine) expandGaps(ctx context.Context, sess *Chain, thread *Thread, opts Options) (int, string) {
 	linkFullID := kindPostPrefix + thread.Post.ID
 	rounds := 0
+	// unanswered holds the IDs Reddit was asked for and did not send back.
+	// They stay in their gaps, but asking again would only fill later batches
+	// with IDs it already skipped and starve the ones not asked yet.
+	unanswered := map[string]bool{}
 	for round := 0; round < opts.MaxRounds; round++ {
 		var batchIDs []string
 		var usedGapIdx []int
@@ -336,7 +340,9 @@ func (e *Engine) expandGaps(ctx context.Context, sess *Chain, thread *Thread, op
 				if len(batchIDs) >= maxBatch {
 					break
 				}
-				batchIDs = append(batchIDs, c)
+				if !unanswered[c] {
+					batchIDs = append(batchIDs, c)
+				}
 			}
 			usedGapIdx = append(usedGapIdx, i)
 			if len(batchIDs) >= maxBatch {
@@ -358,6 +364,11 @@ func (e *Engine) expandGaps(ctx context.Context, sess *Chain, thread *Thread, op
 				return rounds, observability.Reason(perr)
 			}
 			return rounds, "parse_error"
+		}
+		for _, id := range batchIDs {
+			if !slices.Contains(returned, id) {
+				unanswered[id] = true
+			}
 		}
 		MergeExpanded(thread, newComments, newGaps, returned, usedGapIdx)
 		rounds = round + 1
