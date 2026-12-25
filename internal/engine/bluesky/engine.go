@@ -189,6 +189,7 @@ func (e *Engine) crawlThread(ctx context.Context, rawURL string, t target) (doma
 	}
 	if total := len(thread.Replies); total > maxThreadReplies {
 		thread.Replies = thread.Replies[:maxThreadReplies]
+		thread.TotalReplies, thread.Truncated = total, true
 		meta["truncated_from"] = strconv.Itoa(total)
 	}
 	meta["replies"] = strconv.Itoa(len(thread.Replies))

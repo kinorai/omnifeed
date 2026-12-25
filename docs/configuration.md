@@ -225,6 +225,8 @@ Generic crawls **don't scroll** by default. Scrolling costs seconds on every pag
 AI agents read the TOON (or JSON) body, not the response `_meta`, so thread headers state how complete the comment list is:
 
 - Hacker News `story`: `total_comments`, the live comments in Algolia's tree before any cap, and `truncated`, whether a cap dropped some of them.
+- Bluesky thread: `total_replies` and `truncated: true` when the 500-reply cap cut the
+  replies (absent otherwise).
 - Reddit `post`: `total_comments`, Reddit's `num_comments` (it counts deleted and removed comments, so it can exceed what is fetchable); `returned_comments`, the comments emitted; `hidden_more`, the sum of the remaining `more` gaps' counts; and `truncated`, true when a cap dropped comments or any gap is left unexpanded.
 
 `_meta` keeps its own fields (`comments`, `truncated_from`, `total_comments`, `gaps`) unchanged.
