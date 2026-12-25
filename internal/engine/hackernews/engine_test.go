@@ -42,6 +42,12 @@ func TestMatches(t *testing.T) {
 		"https://news.ycombinator.com/user?id=pg",  // profile
 		"https://news.ycombinator.com/jobs",        // unsupported feed
 		"https://example.com/news",                 // not Hacker News
+		// A past day, a later page or an older slice: the API path serves
+		// only today's first page, so these go to the page itself.
+		"https://news.ycombinator.com/front?day=2026-12-01",
+		"https://news.ycombinator.com/news?p=2",
+		"https://news.ycombinator.com/newest?next=43307229&n=31",
+		"https://news.ycombinator.com/ask?p=3",
 	}
 	for _, u := range fallThrough {
 		if e.Matches(u) {
