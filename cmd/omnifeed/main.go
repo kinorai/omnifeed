@@ -609,11 +609,14 @@ func runServers(ctx context.Context, logger *slog.Logger, health *observability.
 		}(sp.name, srv)
 	}
 
+	// A listener that fails (its port in use) ends the process with that
+	// error, so it exits non-zero and an on-failure supervisor restarts it.
+	var serveErr error
 	select {
 	case <-ctx.Done():
 		logger.Info("shutdown signal received, draining...")
-	case err := <-errCh:
-		logger.Error("server error, shutting down", "err", err)
+	case serveErr = <-errCh:
+		logger.Error("server error, shutting down", "err", serveErr)
 	}
 
 	health.MarkShuttingDown()
@@ -626,7 +629,7 @@ func runServers(ctx context.Context, logger *slog.Logger, health *observability.
 	}
 	wg.Wait()
 	logger.Info("shutdown complete")
-	return nil
+	return serveErr
 }
 
 // tracedHandler wraps an API server's handler in otelhttp: a server span per

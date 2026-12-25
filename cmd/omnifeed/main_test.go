@@ -4,6 +4,9 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
+	"net/http"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -315,5 +318,21 @@ func TestTwitterLimiterAdmitsConcurrentCallsToOneHost(t *testing.T) {
 				t.Fatal("Acquire past the cap succeeded, want it held")
 			}
 		})
+	}
+}
+
+// A listener that cannot start (its port already in use) fails the process:
+// a supervisor restarting on failure must see a non-zero exit.
+func TestRunServersReturnsListenerError(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	err = runServers(context.Background(), logger, observability.NewHealth(0),
+		[]serverSpec{{name: "loader", addr: ln.Addr().String(), handler: http.NotFoundHandler()}})
+	if err == nil || !strings.Contains(err.Error(), "loader") {
+		t.Fatalf("runServers = %v, want the loader's listen error", err)
 	}
 }
