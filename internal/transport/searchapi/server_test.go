@@ -91,13 +91,20 @@ func TestSearch_LimitClampedToMax(t *testing.T) {
 	}
 }
 
+// A blank query is the caller's mistake (400), never a search sent upstream
+// that fails as a 502.
 func TestSearch_EmptyQueryRejected(t *testing.T) {
-	srv := newServer(&fakeSearcher{}, auth.AlwaysAllow{})
+	for _, q := range []string{`""`, `"   "`, `"\t\n"`} {
+		t.Run(q, func(t *testing.T) {
+			f := &fakeSearcher{}
+			srv := newServer(f, auth.AlwaysAllow{})
 
-	rec := do(srv, http.MethodPost, `{"query":""}`, nil)
+			rec := do(srv, http.MethodPost, `{"query":`+q+`}`, nil)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status: got %d, want 400", rec.Code)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status: got %d, want 400", rec.Code)
+			}
+		})
 	}
 }
 

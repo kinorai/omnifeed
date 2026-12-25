@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/kinorai/omnifeed/internal/auth"
@@ -93,6 +94,9 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body")
 		return
 	}
+	// A blank query is the caller's mistake: sent on, it fails upstream and
+	// counts as a search failure.
+	req.Query = strings.TrimSpace(req.Query)
 	if req.Query == "" {
 		writeError(w, http.StatusBadRequest, "query is required")
 		return
