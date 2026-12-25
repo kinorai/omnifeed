@@ -383,7 +383,8 @@ func TestSearchCountsResultsPerEngine(t *testing.T) {
 		{"title":"a","url":"https://example.com/a","engine":"privacywall"},
 		{"title":"b","url":"https://example.com/b","engine":"privacywall"},
 		{"title":"c","url":"https://example.com/c","engine":"searchtoday"},
-		{"title":"d","url":"https://example.com/d","engine":""}
+		{"title":"d","url":"https://example.com/d","engine":""},
+		{"title":"e","url":"https://example.com/e","engine":"privacywall","engines":["privacywall","google cse"]}
 	]}`
 	m := observability.NewMetrics()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -393,12 +394,14 @@ func TestSearchCountsResultsPerEngine(t *testing.T) {
 
 	s := New(Config{Endpoint: srv.URL, Client: httpx.New(srv.Client()), Metrics: m})
 	// Limit 1: the caller sees one result, but the metric must still see all
-	// four rows — it answers "is this engine alive", not "what did we return".
+	// five rows — it answers "is this engine alive", not "what did we return".
+	// Row e was found by two engines: SearXNG names only the first in `engine`,
+	// so google cse is credited from the `engines` array.
 	if _, err := s.Search(context.Background(), "q", domain.SearchOptions{Limit: 1}); err != nil {
 		t.Fatalf("Search: %v", err)
 	}
 
-	for engine, want := range map[string]float64{"privacywall": 2, "searchtoday": 1} {
+	for engine, want := range map[string]float64{"privacywall": 3, "searchtoday": 1, "google cse": 1} {
 		var dm dto.Metric
 		if err := m.SearxngEngineHits.WithLabelValues(engine).Write(&dm); err != nil {
 			t.Fatal(err)
@@ -412,8 +415,8 @@ func TestSearchCountsResultsPerEngine(t *testing.T) {
 	ch := make(chan prometheus.Metric, 8)
 	m.SearxngEngineHits.Collect(ch)
 	close(ch)
-	if got := len(ch); got != 2 {
-		t.Fatalf("engine series = %d, want 2 (blank engine skipped)", got)
+	if got := len(ch); got != 3 {
+		t.Fatalf("engine series = %d, want 3 (blank engine skipped)", got)
 	}
 }
 
@@ -775,8 +778,8 @@ func TestSearchUniqueCountedWithoutAKnownRank(t *testing.T) {
 }
 
 // Regression, code review of #35: a response carrying only the legacy `engine`
-// field must still produce audit rows and metrics, or the audit contradicts
-// omnifeed_searxng_engine_hits for the same search.
+// field must still produce audit rows and metrics, or the audit reports an
+// empty pool for a search that returned rows.
 func TestSearchAuditFallsBackToLegacyEngineField(t *testing.T) {
 	body := `{"results":[{"title":"a","url":"https://example.com/a","engine":"privacywall"}]}`
 	s, cap, m := auditSearcher(t, "full", body)

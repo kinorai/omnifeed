@@ -277,7 +277,8 @@ func (s *Searcher) Search(ctx context.Context, query string, opts domain.SearchO
 	// query. Neither can this code, so it does not fail the search. It records
 	// the two signals that let the difference be seen over time: which engines
 	// are still contributing rows, and how often searches come back empty.
-	s.countEngineResults(sr.Results)
+	rows := engineRows(sr.Results)
+	s.countEngineResults(rows)
 	if len(sr.Results) == 0 && len(sr.UnresponsiveEngines) == 0 {
 		s.logger.WarnContext(ctx, "searxng returned no results and no failure report",
 			"query", scoped, "site_scoped", scoped != query)
@@ -286,7 +287,6 @@ func (s *Searcher) Search(ctx context.Context, query string, opts domain.SearchO
 		}
 	}
 
-	rows := engineRows(sr.Results)
 	s.countZeroResultEngines(rows, len(sr.Results), sr.UnresponsiveEngines)
 
 	s.observeRanks(sr.Results)
@@ -376,22 +376,22 @@ func (s *Searcher) countUnresponsive(pairs [][]string) {
 	}
 }
 
-// countEngineResults tallies how many rows each engine contributed, counting
-// the full response rather than the caller's limited slice — the metric answers
-// "is this engine still returning anything", which a caller-side limit would
-// distort. Rows with no engine name are skipped: the label must stay bounded by
-// the instance's own engine list.
-func (s *Searcher) countEngineResults(hits []searchHit) {
-	if s.metrics == nil || len(hits) == 0 {
+// countEngineResults adds each engine's rows (see engineRows) to its results
+// counter. rows covers the full response rather than the caller's limited
+// slice — the metric answers "is this engine still returning anything", which
+// a caller-side limit would distort. A row found by several engines counts for
+// each of them: SearXNG names only the first in the legacy `engine` field, and
+// an engine that only ever co-finds rows would otherwise look silent. Rows
+// with no engine name are skipped: the label must stay bounded by the
+// instance's own engine list.
+func (s *Searcher) countEngineResults(rows map[string]int) {
+	if s.metrics == nil {
 		return
 	}
-	rows := make(map[string]int, len(hits))
-	for _, hit := range hits {
-		if hit.Engine != "" {
-			rows[hit.Engine]++
-		}
-	}
 	for engine, n := range rows {
+		if engine == "" {
+			continue
+		}
 		s.metrics.ObserveEngineResults(engine, n)
 	}
 }
@@ -582,9 +582,8 @@ func (s *Searcher) logUnresponsive(ctx context.Context, queryID string, pairs []
 
 // hitEngines returns the engines that produced a result. SearXNG sends the
 // `engines` array; a response carrying only the legacy `engine` field falls
-// back to it, so the audit log and the metrics agree with
-// omnifeed_searxng_engine_hits (which reads `engine`) instead of reporting an
-// empty pool for the same search.
+// back to it, so the audit log and the metrics still credit the engine
+// instead of reporting an empty pool for the same search.
 func hitEngines(hit searchHit) []string {
 	if len(hit.Engines) > 0 {
 		return hit.Engines
