@@ -372,27 +372,23 @@ func TestLoad_Twitter(t *testing.T) {
 		{"OMNIFEED_TWITTER_MAX_REPLIES", "many", nil, true},
 		{"OMNIFEED_TWITTER_ENABLED", "maybe", nil, true},
 		{"OMNIFEED_TWITTER_FXTWITTER_URL", "api.fxtwitter.com", nil, true},
+		{"OMNIFEED_TWITTER_RSSHUB_URL", "rsshub:1200", nil, true},
 	} {
-		cfg, err := loadWith(t, tc.key, tc.value)
-		if tc.wantErr {
-			if err == nil {
-				t.Errorf("%s=%q: want error", tc.key, tc.value)
+		// A subtest per row: t.Setenv on the parent would keep every earlier
+		// row's variable, and one bad value would make each later row fail
+		// for its reason instead of its own.
+		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
+			cfg, err := loadWith(t, tc.key, tc.value)
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), tc.key) {
+					t.Errorf("err = %v, want %s rejected", err, tc.key)
+				}
+				return
 			}
-			continue
-		}
-		if err != nil || !tc.check(cfg) {
-			t.Errorf("%s=%q: err=%v cfg=%+v", tc.key, tc.value, err, cfg)
-		}
-	}
-}
-
-// An RSSHub URL must be absolute. In TestLoad_Twitter's table each case keeps
-// the earlier cases' variables, so a bad value there could fail for another
-// reason; this one runs in a clean environment.
-func TestLoad_TwitterRSSHubURLMustBeAbsolute(t *testing.T) {
-	_, err := loadWith(t, "OMNIFEED_TWITTER_RSSHUB_URL", "rsshub:1200")
-	if err == nil || !strings.Contains(err.Error(), "OMNIFEED_TWITTER_RSSHUB_URL") {
-		t.Errorf("err = %v, want the RSSHub URL rejected", err)
+			if err != nil || !tc.check(cfg) {
+				t.Errorf("err=%v cfg=%+v", err, cfg)
+			}
+		})
 	}
 }
 
@@ -476,9 +472,13 @@ func TestLoad_SearchFailover(t *testing.T) {
 		{"OMNIFEED_SEARCHERS", ","},
 		{"OMNIFEED_SEARCH_PRIMARY_BUDGET", "-1s"},
 	} {
-		if _, err := loadWith(t, bad.key, bad.value); err == nil {
-			t.Errorf("%s=%q accepted", bad.key, bad.value)
-		}
+		// A subtest per row, so each bad value is tested alone (see
+		// TestLoad_Twitter).
+		t.Run(bad.key+"="+bad.value, func(t *testing.T) {
+			if _, err := loadWith(t, bad.key, bad.value); err == nil || !strings.Contains(err.Error(), bad.key) {
+				t.Errorf("err = %v, want %s rejected", err, bad.key)
+			}
+		})
 	}
 }
 
