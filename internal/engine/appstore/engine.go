@@ -23,6 +23,7 @@ import (
 
 	"github.com/kinorai/omnifeed/internal/domain"
 	"github.com/kinorai/omnifeed/internal/httpx"
+	"github.com/kinorai/omnifeed/internal/observability"
 )
 
 const (
@@ -154,6 +155,10 @@ func (e *Engine) Crawl(ctx context.Context, rawURL string, _ domain.EngineOption
 	if rerr != nil {
 		e.logger.WarnContext(ctx, "appstore reviews failed, listing served without them", "id", t.id, "err", rerr)
 		meta["reviews_error"] = rerr.Error()
+		// The listing is served, but the next call should get a chance at
+		// the reviews: partial keeps it out of the response cache.
+		meta[domain.PartialKey] = "true"
+		meta[domain.PartialReasonKey] = observability.Reason(rerr)
 	}
 	meta["reviews"] = strconv.Itoa(len(reviews))
 	return e.document(render(app, reviews, t.country, rerr != nil), rawURL, meta), nil

@@ -120,6 +120,10 @@ func TestCrawlReviewsFailureKeepsListing(t *testing.T) {
 	if doc.Metadata["reviews_error"] == "" {
 		t.Errorf("meta = %v, want reviews_error", doc.Metadata)
 	}
+	// Partial, so the response cache does not keep the page without reviews.
+	if doc.Metadata[domain.PartialKey] != "true" || doc.Metadata[domain.PartialReasonKey] != string(domain.KindHTTP403) {
+		t.Errorf("partial = %q, reason %q; want true, http_403", doc.Metadata[domain.PartialKey], doc.Metadata[domain.PartialReasonKey])
+	}
 }
 
 // An unknown id is a final not_found: Apple's own page would render a store
