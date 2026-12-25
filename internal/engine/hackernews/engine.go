@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -136,8 +137,9 @@ func New(cfg Config) *Engine {
 func (*Engine) Name() string { return "hackernews" }
 
 // Matches claims the news.ycombinator.com URLs this engine renders: /item?id=N
-// threads and the front-page-style feeds (/, /news, /newest, /ask, /show).
-// Anything else (user profiles, /jobs, …) falls through to the generic fallback.
+// threads and the front-page-style feeds (/, /news, /front, /newest, /ask,
+// /show) on their first page. Anything else (user profiles, /jobs, a later
+// page or a past day of a feed, …) falls through to the generic fallback.
 func (*Engine) Matches(rawURL string) bool {
 	_, ok := parseTarget(rawURL)
 	return ok
@@ -170,10 +172,21 @@ func parseTarget(rawURL string) (target, bool) {
 		return target{item: true, id: id}, true
 	}
 	if feed, ok := pathFeed[p]; ok {
+		q := u.Query()
+		if slices.ContainsFunc(feedPaging, q.Has) {
+			// A past day, a later page or an older slice: the API path
+			// serves only today's first page, so the generic fallback
+			// renders the page the URL names.
+			return target{}, false
+		}
 		return target{feed: feed}, true
 	}
 	return target{}, false
 }
+
+// feedPaging are the feed query parameters that select another page than
+// today's first one: /front?day=, /news?p=, /newest?next=&n=.
+var feedPaging = []string{"day", "p", "next", "n"}
 
 // Crawl fetches the HN item or feed behind rawURL from the Algolia API and
 // returns it encoded as TOON.
