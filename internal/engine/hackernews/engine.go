@@ -173,6 +173,9 @@ func parseTarget(rawURL string) (target, bool) {
 	}
 	if feed, ok := pathFeed[p]; ok {
 		q := u.Query()
+		if q.Get("p") == "1" {
+			q.Del("p") // page 1 is the first page
+		}
 		if slices.ContainsFunc(feedPaging, q.Has) {
 			// A past day, a later page or an older slice: the API path
 			// serves only today's first page, so the generic fallback

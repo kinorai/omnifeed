@@ -206,21 +206,46 @@ func MergeExpanded(thread *Thread, newC []Comment, newG []Gap, returnedIDs []str
 	for _, id := range returnedIDs {
 		fulfilled[id] = true
 	}
+	// owner maps each returned ID to the gap it came from, and filled counts
+	// what each gap got back: its children, then their replies below.
+	owner := make(map[string]int, len(returnedIDs))
+	filled := make(map[int]int, len(usedGapIdx))
 	for _, idx := range usedGapIdx {
 		if idx >= len(thread.Gaps) {
 			continue
 		}
-		before := len(thread.Gaps[idx].Children)
 		remaining := thread.Gaps[idx].Children[:0]
 		for _, child := range thread.Gaps[idx].Children {
 			if !fulfilled[child] {
 				remaining = append(remaining, child)
+				continue
 			}
+			owner[child] = idx
+			filled[idx]++
 		}
 		thread.Gaps[idx].Children = remaining
-		// Count is Reddit's figure for the branch, which can exceed the listed
-		// children: lower it by what was filled, never below what is left.
-		thread.Gaps[idx].Count = max(thread.Gaps[idx].Count-(before-len(remaining)), len(remaining))
+	}
+	// A returned child brings its own replies, and new gaps with their own
+	// count: the gap's Count covered both. Reddit lists parents first.
+	for _, c := range newC {
+		if _, ok := owner[c.ID]; ok {
+			continue
+		}
+		if idx, ok := owner[c.ParentID]; ok {
+			owner[c.ID] = idx
+			filled[idx]++
+		}
+	}
+	for _, g := range newG {
+		if idx, ok := owner[g.ParentID]; ok {
+			filled[idx] += g.Count
+		}
+	}
+	// Count is Reddit's figure for the branch, which can exceed the listed
+	// children: lower it by what was filled, never below what is left.
+	for idx, n := range filled {
+		g := &thread.Gaps[idx]
+		g.Count = max(g.Count-n, len(g.Children))
 	}
 
 	keep := thread.Gaps[:0]

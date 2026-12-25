@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -113,6 +114,42 @@ func TestCrawl_UnfilledMoreChildrenKeepsGaps(t *testing.T) {
 	}
 	if got := gapsOf(`{"json":{"errors":[["RATELIMIT","you are doing that too much","ratelimit"]],"data":{"things":[]}}}`); got != unexpanded+"/upstream_error" {
 		t.Errorf("json.errors answer: gaps/partial_reason = %s, want %s/upstream_error", got, unexpanded)
+	}
+}
+
+// An ID Reddit skipped stays in its gap but is asked for once only: asked again
+// each round, skipped IDs would fill the batch and starve the others.
+func TestExpandGaps_SkippedIDIsAskedOnce(t *testing.T) {
+	asked := map[string]int{}
+	round := 0
+	e := partialEngine(t, func(r *http.Request) *http.Response {
+		if err := r.ParseForm(); err != nil {
+			t.Errorf("ParseForm: %v", err)
+		}
+		for id := range strings.SplitSeq(r.Form.Get("children"), ",") {
+			asked[id]++
+		}
+		round++
+		// Each round answers with one new comment and a new gap, never with
+		// the "skipped" ID.
+		n := strconv.Itoa(round)
+		return reply(r, 200, `{"json":{"errors":[],"data":{"things":[`+
+			`{"kind":"t1","data":{"id":"c`+n+`","parent_id":"t3_p","author":"u","body":"x"}},`+
+			`{"kind":"more","data":{"id":"m`+n+`","parent_id":"t1_c`+n+`","count":1,"children":["m`+n+`"]}}]}}}`, nil)
+	})
+	sess, err := e.fetcher.OpenChain(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	thread := Thread{Post: Post{ID: "p"}, Gaps: []Gap{{Type: "more", ParentID: "p", Count: 1, Children: []string{"skipped"}}}}
+	if rounds, reason := e.expandGaps(context.Background(), sess, &thread, Options{MaxRounds: 3, Sort: "top"}); rounds != 3 || reason != "" {
+		t.Fatalf("rounds = %d, reason %q; want 3 clean rounds", rounds, reason)
+	}
+	if asked["skipped"] != 1 {
+		t.Errorf("skipped ID asked %d times, want 1 (asked: %v)", asked["skipped"], asked)
+	}
+	if len(thread.Gaps) == 0 || strings.Join(thread.Gaps[0].Children, ",") != "skipped" {
+		t.Errorf("gaps = %+v, want the skipped ID still in its gap", thread.Gaps)
 	}
 }
 

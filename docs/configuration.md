@@ -317,7 +317,8 @@ directly, in order, and stops at the first that answers:
    cache does not keep it. vxTwitter alone is tried if syndication fails.
 3. **crawl4ai** on the canonical `https://x.com/i/status/{id}`, which X renders for
    logged-out readers. X's own error pages are rejected, not returned. The page carries
-   `fallback_from: twitter` in `_meta`, like any fallback render, and is not cached.
+   `fallback_from: twitter` and `fallback_reason` in `_meta`, like any fallback render, and
+   is not cached.
 
 If every source fails, the error says **tweet unavailable** and why: not found (FxTwitter
 and a second source both answered 404: deleted, protected or suspended), blocked or rate
@@ -335,7 +336,7 @@ card, the X Article body, the self-thread numbered, and the top replies as
 `format: toon` or `json` for the same data structured. `_meta` carries `upstream`
 (`fxtwitter`, `syndication`, `syndication+vxtwitter`, `vxtwitter` or `crawl4ai`),
 `replies`, `reply_total`, `thread_posts` and `text_truncated`. Fetched posts are cached in
-process for 15 minutes.
+process for 15 minutes, unless their text is cut.
 
 FxTwitter, vxTwitter and the syndication endpoint are third-party or unofficial services X
 can break or pressure at any time. A self-hosted FxEmbed

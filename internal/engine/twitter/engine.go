@@ -228,6 +228,7 @@ func (e *Engine) crawlPost(ctx context.Context, rawURL, id string, opts domain.E
 	// A page render is the same stand-in the registry's fallback serves, so it
 	// carries the same mark and the response cache does not keep it.
 	doc.Metadata[domain.FallbackFromKey] = e.Name()
+	doc.Metadata["fallback_reason"] = observability.Reason(failed.classify())
 	return doc, nil
 }
 
@@ -250,7 +251,9 @@ func (e *Engine) fetchBundle(ctx context.Context, id string, noCache bool) (bund
 	} {
 		b, err := src.fetch(ctx, id)
 		if err == nil {
-			e.cache.put(id, b)
+			if !b.Truncated { // a cut text must not outlive the outage that caused it
+				e.cache.put(id, b)
+			}
 			if len(chain.attempts) > 0 {
 				e.logger.WarnContext(ctx, "twitter source fallback", "id", id, "served_by", b.Source, "failed", chain.summary())
 			}
