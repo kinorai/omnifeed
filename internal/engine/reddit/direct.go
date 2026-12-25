@@ -109,7 +109,23 @@ func (c *directClient) accessToken(ctx context.Context) (string, error) {
 		Error       string `json:"error"`
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	if err := json.Unmarshal(body, &tok); err != nil || tok.AccessToken == "" {
+	jerr := json.Unmarshal(body, &tok)
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500:
+		// Reddit is rate limiting or down: no verdict on the client ID.
+		env := fetchEnvelope{S: resp.StatusCode, RA: resp.Header.Get("Retry-After"),
+			RS: resp.Header.Get("X-Ratelimit-Reset"), RM: resp.Header.Get("X-Ratelimit-Remaining")}
+		kind := domain.KindForStatus(resp.StatusCode)
+		if kind == domain.KindTimeout { // a 504 from Reddit's edge, not our budget
+			kind = domain.KindUpstreamError
+		}
+		return "", &domain.FetchError{Kind: kind, StatusCode: resp.StatusCode, RetryAfter: env.backoff(),
+			Err: fmt.Errorf("reddit token request answered %d", resp.StatusCode)}
+	case jerr != nil && resp.StatusCode != http.StatusUnauthorized && resp.StatusCode != http.StatusForbidden:
+		// Not JSON (an HTML error page): Reddit did not answer the request.
+		return "", &domain.FetchError{Kind: domain.KindUpstreamError, StatusCode: resp.StatusCode,
+			Err: fmt.Errorf("reddit token request answered %d with no token JSON: %w", resp.StatusCode, jerr)}
+	case jerr != nil || tok.AccessToken == "":
 		// A refused client ID is a refused credential: the chain moves on.
 		return "", &domain.FetchError{Kind: domain.KindHTTP403, StatusCode: resp.StatusCode,
 			Err: fmt.Errorf("reddit refused the installed-client token for OMNIFEED_REDDIT_CLIENT_ID (status %d, error %q)", resp.StatusCode, tok.Error)}
