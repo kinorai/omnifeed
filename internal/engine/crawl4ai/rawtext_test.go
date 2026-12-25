@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/kinorai/omnifeed/internal/domain"
 	"github.com/kinorai/omnifeed/internal/httpx"
@@ -52,6 +53,30 @@ func TestRawTextBypassesBrowser(t *testing.T) {
 	}
 	if doc.Metadata[domain.ContentTypeKey] != domain.ContentTypeMarkdown {
 		t.Errorf("content type = %q, want %q (truncatable)", doc.Metadata[domain.ContentTypeKey], domain.ContentTypeMarkdown)
+	}
+}
+
+// A raw file over maxRawBodyBytes is cut at a character boundary, still
+// served directly, and says it was cut: a byte cut inside a multi-byte
+// character made the body invalid UTF-8 and sent it to the browser instead.
+func TestRawTextOversizedBodyIsCutWithANote(t *testing.T) {
+	body := "a" + strings.Repeat("é", maxRawBodyBytes/2) // one byte over the cap, cut mid-"é"
+	raw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte(body))
+	}))
+	defer raw.Close()
+
+	e, browserHit := newRawTestEngine(t)
+	doc, err := e.Crawl(context.Background(), raw.URL+"/big.log", domain.EngineOptions{})
+	if err != nil {
+		t.Fatalf("Crawl() error = %v", err)
+	}
+	if *browserHit {
+		t.Error("crawl4ai endpoint was hit, want the cut raw body")
+	}
+	if !utf8.ValidString(doc.PageContent) || !strings.HasSuffix(doc.PageContent, rawCutNote) {
+		t.Errorf("content ends %q, want valid UTF-8 ending in the cut note", doc.PageContent[max(0, len(doc.PageContent)-80):])
 	}
 }
 

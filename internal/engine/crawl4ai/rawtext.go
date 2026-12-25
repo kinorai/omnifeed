@@ -22,7 +22,7 @@ import (
 // .githubusercontent.com files measured at 30–39s vs ~200ms for a plain GET).
 // For URLs whose path extension looks raw (see rawTextExts), rawText issues a
 // direct GET and lets the response's Content-Type decide: non-HTML text is
-// returned as-is (truncated at maxRawBodyBytes if huge); anything uncertain —
+// returned as-is (cut at maxRawBodyBytes if huge, with rawCutNote); anything uncertain —
 // fetch failure, non-200, HTML, binary, restricted egress — closes the body
 // and falls back to the browser path silently, so the bypass can never make a
 // fetch fail that would have succeeded before.
@@ -32,6 +32,9 @@ const (
 	rawFetchTimeout = 30 * time.Second
 	// maxRawBodyBytes mirrors the crawl4ai response cap.
 	maxRawBodyBytes = 10 << 20
+	// rawCutNote ends a raw file cut at maxRawBodyBytes, so the reader knows
+	// the rest exists.
+	rawCutNote = "\n\n[omnifeed: this file is longer than 10 MB; only its first 10 MB were fetched]\n"
 	// rawUserAgent matches the identity the direct-API engines send.
 	rawUserAgent = "omnifeed"
 )
@@ -140,9 +143,20 @@ func (e *Engine) rawTextForce(ctx context.Context, rawURL string) (domain.Docume
 		return domain.Document{}, false
 	}
 
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRawBodyBytes))
+	// One byte past the cap tells a file of exactly the cap from a longer one.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxRawBodyBytes+1))
 	if err != nil {
 		return domain.Document{}, false
+	}
+	cut := len(body) > maxRawBodyBytes
+	if cut {
+		// Back off to a character boundary: a byte cut inside a multi-byte
+		// character would fail the UTF-8 check below and send a text file to
+		// the browser.
+		body = body[:maxRawBodyBytes]
+		for i := 0; i < utf8.UTFMax && len(body) > 0 && !utf8.Valid(body); i++ {
+			body = body[:len(body)-1]
+		}
 	}
 	content := string(body)
 	// Binary masquerading as text, or nothing at all: let the browser try.
@@ -160,6 +174,9 @@ func (e *Engine) rawTextForce(ctx context.Context, rawURL string) (domain.Docume
 		return domain.Document{}, false
 	}
 
+	if cut {
+		content += rawCutNote
+	}
 	return domain.Document{
 		PageContent: content,
 		Metadata: map[string]string{
