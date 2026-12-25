@@ -563,6 +563,11 @@ func Load() (Config, error) {
 	if c.PerDomainConcurrency, err = envInt("OMNIFEED_PER_DOMAIN_CONCURRENCY", 2); err != nil {
 		return c, err
 	}
+	// It sizes each host's semaphore: 0 would block every crawl until its
+	// deadline, and a negative size panics.
+	if c.PerDomainConcurrency < 1 {
+		return c, fmt.Errorf("OMNIFEED_PER_DOMAIN_CONCURRENCY must be >= 1, got %d", c.PerDomainConcurrency)
+	}
 	if c.PerDomainDelay, err = envDuration("OMNIFEED_PER_DOMAIN_DELAY", 1500*time.Millisecond); err != nil {
 		return c, err
 	}
