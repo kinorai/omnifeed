@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -350,12 +351,15 @@ func (e *Engine) expandGaps(ctx context.Context, sess *Chain, thread *Thread, op
 			e.logger.WarnContext(ctx, "morechildren round failed", "round", round, "err", err)
 			return rounds, observability.Reason(err)
 		}
-		newComments, newGaps, perr := ParseMoreChildren(moreJSON, opts)
+		newComments, newGaps, returned, perr := ParseMoreChildren(moreJSON, opts)
 		if perr != nil {
 			e.logger.WarnContext(ctx, "morechildren parse failed", "round", round, "err", perr)
+			if _, ok := errors.AsType[*domain.FetchError](perr); ok {
+				return rounds, observability.Reason(perr)
+			}
 			return rounds, "parse_error"
 		}
-		MergeExpanded(thread, newComments, newGaps, batchIDs, usedGapIdx)
+		MergeExpanded(thread, newComments, newGaps, returned, usedGapIdx)
 		rounds = round + 1
 		if len(newComments) == 0 && len(newGaps) == 0 {
 			break
