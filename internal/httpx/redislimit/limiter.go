@@ -91,8 +91,9 @@ const maxJitter = 500 * time.Millisecond
 // sleep adds to each gap. Unlike the in-process limiter's it is not zero:
 // waiters here race for the opening instead of holding a booked place, and
 // without jitter the pod with the shortest round trip to Redis wins every race
-// while the other pods starve. So it only has to exceed the difference between
-// two pods' round trips.
+// while the other pods starve. Keep it several times the difference between two
+// pods' round trips: close to that difference, the far pod still loses nearly
+// every race.
 const maxSpacedJitter = 25 * time.Millisecond
 
 // Config describes one limiter scope. Scope separates the key spaces of

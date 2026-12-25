@@ -259,8 +259,8 @@ func TestJitterIsNarrowInSendSpacedMode(t *testing.T) {
 	}
 }
 
-// Two pods racing for the same openings never admit closer than MinDelay, how
-// ever little jitter their waiters carry. The instants come from the window
+// Two pods racing for the same openings never admit closer than MinDelay,
+// however little jitter their waiters carry. The instants come from the window
 // ZSET, which holds Redis' own clock, so a slow test runner cannot distort them.
 func TestSendSpacingHoldsAcrossPods(t *testing.T) {
 	const (
