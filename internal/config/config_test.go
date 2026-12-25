@@ -497,3 +497,19 @@ func TestLoad_TinyFishURLAllowsLoopbackHTTP(t *testing.T) {
 		t.Fatalf("default SearchPrimaryBudget = %s, want 12s", cfg.SearchPrimaryBudget)
 	}
 }
+
+// 0 would give every host a semaphore no one can take (each crawl waits out
+// its deadline), and a negative size panics in make(chan).
+func TestLoad_PerDomainConcurrencyMustBePositive(t *testing.T) {
+	for _, v := range []string{"0", "-1"} {
+		t.Run(v, func(t *testing.T) {
+			if _, err := loadWith(t, "OMNIFEED_PER_DOMAIN_CONCURRENCY", v); err == nil ||
+				!strings.Contains(err.Error(), "OMNIFEED_PER_DOMAIN_CONCURRENCY") {
+				t.Errorf("err = %v, want OMNIFEED_PER_DOMAIN_CONCURRENCY rejected", err)
+			}
+		})
+	}
+	if cfg, err := loadWith(t, "OMNIFEED_PER_DOMAIN_CONCURRENCY", "1"); err != nil || cfg.PerDomainConcurrency != 1 {
+		t.Errorf("1: cfg=%d err=%v", cfg.PerDomainConcurrency, err)
+	}
+}
