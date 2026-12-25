@@ -499,6 +499,6 @@ func nonEmpty(s, fallback string) string {
 
 func sameHandle(a, b string) bool { return a != "" && strings.EqualFold(a, b) }
 
-// retryBaseDelay is the first backoff before a retry: the httpx default.
+// retryBaseDelay is the first backoff before a retry; zero means the httpx default.
 // A var so the tests can shorten it (see main_test.go).
-var retryBaseDelay = 500 * time.Millisecond
+var retryBaseDelay time.Duration
