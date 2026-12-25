@@ -231,7 +231,7 @@ func (s *Searcher) Search(ctx context.Context, query string, opts domain.SearchO
 		s.metrics.ObserveSearxngQuery(scoped != query)
 	}
 	resp, err := s.client.DoRetry(ctx, http.MethodGet, s.searchURL+"?"+params.Encode(),
-		nil, nil, httpx.RetryConfig{})
+		nil, nil, httpx.RetryConfig{BaseDelay: retryBaseDelay})
 	if err != nil {
 		return domain.SearchReport{}, httpx.ClassifyClientError(err, domain.KindUpstreamError)
 	}
@@ -650,3 +650,7 @@ func formatRows(rows map[string]int) string {
 	}
 	return strings.Join(parts, " ")
 }
+
+// retryBaseDelay is the first backoff before a retry: the httpx default.
+// A var so the tests can shorten it (see main_test.go).
+var retryBaseDelay = 500 * time.Millisecond

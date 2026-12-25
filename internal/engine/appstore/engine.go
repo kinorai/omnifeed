@@ -196,7 +196,7 @@ func (e *Engine) reviews(ctx context.Context, t target) ([]review, error) {
 // get fetches an API URL and returns the raw JSON body.
 func (e *Engine) get(ctx context.Context, apiURL string) ([]byte, error) {
 	resp, err := e.client.DoRetry(ctx, http.MethodGet, apiURL, nil,
-		map[string]string{"Accept": "application/json"}, httpx.RetryConfig{})
+		map[string]string{"Accept": "application/json"}, httpx.RetryConfig{BaseDelay: retryBaseDelay})
 	if err != nil {
 		return nil, httpx.ClassifyClientError(err, domain.KindUpstreamError)
 	}
@@ -318,3 +318,7 @@ func groupThousands(n int) string {
 	}
 	return s
 }
+
+// retryBaseDelay is the first backoff before a retry: the httpx default.
+// A var so the tests can shorten it (see main_test.go).
+var retryBaseDelay = 500 * time.Millisecond
