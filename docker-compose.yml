@@ -12,9 +12,10 @@ name: omnifeed
 
 services:
   searxng:
-    # Pinned after the 2026-07-30 perf benchmark. SearXNG publishes no semver
-    # releases — dated tags are the only release scheme.
-    image: searxng/searxng:2026.8.3-0734ee6c7
+    # SearXNG publishes no semver releases — dated tags are the only release
+    # scheme. Keep this tag the same as SEARXNG_IMAGE in scripts/container (and
+    # docs/apple-container.md): Dependabot bumps this file only.
+    image: searxng/searxng:2026.8.22-9fea41204
     container_name: searxng
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro
