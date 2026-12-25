@@ -286,13 +286,24 @@ func TestPenalizeOnlyExtendsTheHold(t *testing.T) {
 }
 
 // Acquire is unchanged when Penalize is never called: no hold, no extra wait.
+// The first call goes at once and the second waits the configured delay plus
+// its jitter (under 500ms) only.
 func TestAcquireUnaffectedWithoutPenalty(t *testing.T) {
-	d := NewDomainLimiter(1, 0)
-	release, err := d.Acquire(context.Background(), "crawl4ai", "https://example.com/a")
-	if err != nil {
-		t.Fatalf("Acquire: %v", err)
-	}
-	release()
+	synctest.Test(t, func(t *testing.T) {
+		const delay = 2 * time.Second
+		d := NewDomainLimiter(1, delay)
+		for i, want := range []time.Duration{0, delay} {
+			start := time.Now()
+			release, err := d.Acquire(context.Background(), "crawl4ai", "https://example.com/a")
+			if err != nil {
+				t.Fatalf("Acquire %d: %v", i, err)
+			}
+			release()
+			if got := time.Since(start); got < want || (want == 0 && got != 0) || got >= want+500*time.Millisecond {
+				t.Fatalf("Acquire %d waited %v, want %v (+ jitter under 500ms)", i, got, want)
+			}
+		}
+	})
 }
 
 // A wait longer than the caller's remaining deadline must be refused
