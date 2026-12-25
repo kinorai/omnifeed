@@ -239,6 +239,47 @@ func TestTimelineHydrationOrderAndReposts(t *testing.T) {
 	}
 }
 
+// A post the chain loads with a cut text (FxTwitter down, syndication cuts a
+// long post, vxTwitter down) is flagged, and the document is partial so the
+// response cache does not keep the cut text.
+func TestTimelineTruncatedPostIsPartial(t *testing.T) {
+	const id = "1910000000000000002"
+	routes := homePosts(t)
+	routes["/2/conversation/"+id] = failing
+	routes["/tweet-result?id="+id] = ok(fixture(t, "synd_long_quote.json"))
+	routes["/Twitter/status/"+id] = failing
+	_, posts := newUpstream(t, routes)
+	_, rss := newRSSHub(t, http.StatusOK, fixture(t, "rsshub_home.json"))
+	doc, err := newTimelineEngine(t, posts, rss, "", nil).Crawl(context.Background(), "https://x.com/home",
+		domain.EngineOptions{RedditFormat: "json", FormatExplicit: true})
+	if err != nil {
+		t.Fatalf("Crawl: %v", err)
+	}
+	if doc.Metadata[domain.PartialKey] != "true" || doc.Metadata[domain.PartialReasonKey] != "text_truncated" ||
+		doc.Metadata["truncated_posts"] != "1" {
+		t.Errorf("meta = %v, want partial, text_truncated, 1 truncated post", doc.Metadata)
+	}
+	var tl Timeline
+	if err := json.Unmarshal([]byte(doc.PageContent), &tl); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	// The fixture is another post's syndication answer, so match by position:
+	// the second timeline entry.
+	for i, p := range tl.Posts {
+		if p.TextTruncated != (i == 1) {
+			t.Errorf("post %d (%s) text_truncated = %v", i, p.ID, p.TextTruncated)
+		}
+	}
+
+	doc, err = newTimelineEngine(t, posts, rss, "", nil).Crawl(context.Background(), "https://x.com/home", domain.EngineOptions{})
+	if err != nil {
+		t.Fatalf("Crawl markdown: %v", err)
+	}
+	if !strings.Contains(doc.PageContent, "**Text truncated:**") {
+		t.Errorf("markdown has no truncation note:\n%s", doc.PageContent)
+	}
+}
+
 // A post the chain cannot load for a transient reason (here FxTwitter 503)
 // keeps the RSSHub item's text, author and date, is marked counts_missing,
 // and the document is partial. A repost keeps no date (the item's is the

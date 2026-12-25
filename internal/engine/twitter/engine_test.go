@@ -543,6 +543,10 @@ func TestFallbackSyndicationTruncated(t *testing.T) {
 	if doc.Metadata["upstream"] != "syndication" || doc.Metadata["text_truncated"] != "true" {
 		t.Errorf("metadata = %v", doc.Metadata)
 	}
+	// A cut text is partial: the response cache must not keep it for its TTL.
+	if doc.Metadata[domain.PartialKey] != "true" || doc.Metadata[domain.PartialReasonKey] != "text_truncated" {
+		t.Errorf("partial = %q, reason %q; want true, text_truncated", doc.Metadata[domain.PartialKey], doc.Metadata[domain.PartialReasonKey])
+	}
 	mustContain(t, doc.PageContent, "**Text truncated:** only the first ~275 characters", "1 | your")
 
 	doc, err = newEngine(srv, nil).Crawl(context.Background(), "https://x.com/i/status/"+id, domain.EngineOptions{RedditFormat: "json", FormatExplicit: true})
@@ -614,6 +618,10 @@ func TestFallbackGenericOnCanonicalURL(t *testing.T) {
 	}
 	if doc.Metadata["upstream"] != "crawl4ai" {
 		t.Errorf("upstream = %q, want crawl4ai", doc.Metadata["upstream"])
+	}
+	// A page render is a stand-in, like the registry's fallback: never cached.
+	if doc.Metadata[domain.FallbackFromKey] != "twitter" {
+		t.Errorf("fallback_from = %q, want twitter", doc.Metadata[domain.FallbackFromKey])
 	}
 
 	// A caller that asked for TOON/JSON parses the reply: no markdown page

@@ -310,10 +310,12 @@ directly, in order, and stops at the first that answers:
    polls and link cards.
 2. **Embed syndication** (`cdn.syndication.twimg.com/tweet-result`). It cuts long posts at
    about 275 characters, so for those the engine asks **vxTwitter** for the full text. If
-   that fails too, the cut text is served with `text_truncated: true` in `_meta` and a
-   note in the body. vxTwitter alone is tried if syndication fails.
+   that fails too, the cut text is served with `text_truncated: true`, `partial: true` and
+   `partial_reason: text_truncated` in `_meta` and a note in the body, and the response
+   cache does not keep it. vxTwitter alone is tried if syndication fails.
 3. **crawl4ai** on the canonical `https://x.com/i/status/{id}`, which X renders for
-   logged-out readers. X's own error pages are rejected, not returned.
+   logged-out readers. X's own error pages are rejected, not returned. The page carries
+   `fallback_from: twitter` in `_meta`, like any fallback render, and is not cached.
 
 If every source fails, the error says **tweet unavailable** and why: not found (FxTwitter
 and a second source both answered 404: deleted, protected or suspended), blocked or rate
@@ -355,12 +357,15 @@ dropped. A post the chain cannot load for another reason (a rate limit, an outag
 the item's text, author and date (no date on a repost: the item's is the reposter's),
 its counts are marked missing (`counts_missing: true` in JSON and TOON, no counts in the
 markdown header), and `_meta` gets `partial: true`, `partial_reason` and
-`unhydrated_posts`.
+`unhydrated_posts`. A post the chain loads with only a cut text (see step 2 above) is
+marked `text_truncated: true` in JSON and TOON and with a note in markdown, and `_meta`
+gets `partial: true`, `partial_reason: text_truncated` and `truncated_posts`.
 
 Output is markdown by default: a title line, then each post as its header line and body.
 `format: json` or `toon` returns `{kind, handle?, query?, posts[]}`, `kind` being `home`,
 `following`, `profile` or `search` and each post the same shape as a post's `post`, plus
-`counts_missing` when its counts did not load (absent counts otherwise mean 0).
+`counts_missing` when its counts did not load (absent counts otherwise mean 0) and
+`text_truncated` when its text is cut.
 `_meta` carries `kind`, `upstream: rsshub` and `posts`.
 
 The home and following timelines are the feed of the X account behind RSSHub, so they
