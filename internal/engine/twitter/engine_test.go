@@ -647,6 +647,9 @@ func TestNotFound(t *testing.T) {
 	if !strings.Contains(err.Error(), "tweet unavailable: not found") {
 		t.Errorf("message = %q", err.Error())
 	}
+	if got := observability.Classify(err).Code; got != observability.CodeNotFound {
+		t.Errorf("code = %q, want %q (docs/errors.md)", got, observability.CodeNotFound)
+	}
 	if len(gen.urls) != 0 {
 		t.Errorf("generic crawled %v for a post two sources call missing", gen.urls)
 	}
