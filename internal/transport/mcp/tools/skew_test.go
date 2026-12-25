@@ -12,6 +12,7 @@ import (
 	"github.com/kinorai/omnifeed/internal/engine/reddit"
 	"github.com/kinorai/omnifeed/internal/fetchcache"
 	"github.com/kinorai/omnifeed/internal/observability"
+	"github.com/kinorai/omnifeed/internal/transport/mcp"
 	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 )
@@ -109,5 +110,19 @@ func TestWebSearch_QueryIDJoinsAuditLines(t *testing.T) {
 	}
 	if s.seen == "" || res.Meta["query_id"] != s.seen {
 		t.Fatalf("query_id: searcher saw %q, _meta has %q", s.seen, res.Meta["query_id"])
+	}
+}
+
+// A blank query is an invalid argument, not a search the searcher fails.
+func TestWebSearch_BlankQueryIsInvalid(t *testing.T) {
+	for _, q := range []string{"", "   ", "\t\n"} {
+		s := &idSearcher{}
+		_, err := WebSearch(s, 10, nil).Handle(context.Background(), map[string]any{"query": q})
+		if _, ok := errors.AsType[mcp.ParamError](err); !ok {
+			t.Errorf("query %q: err = %v, want invalid params", q, err)
+		}
+		if s.seen != "" {
+			t.Errorf("query %q reached the searcher", q)
+		}
 	}
 }

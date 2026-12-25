@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"maps"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/kinorai/omnifeed/internal/domain"
@@ -360,6 +361,8 @@ func WebSearch(searcher domain.Searcher, maxResults int, metrics *observability.
 		},
 		Handle: func(ctx context.Context, args map[string]any) (mcp.ToolResult, error) {
 			query, _ := args["query"].(string)
+			// Blank is missing: sent on, it fails upstream as a search error.
+			query = strings.TrimSpace(query)
 			if query == "" {
 				return mcp.ToolResult{}, mcp.InvalidParams("missing required argument: query")
 			}
