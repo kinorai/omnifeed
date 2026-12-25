@@ -43,9 +43,10 @@ func cleanHTML(s string) string {
 // rewriteAnchor replaces one <a href="…">text</a> with its link target. HN
 // shortens long URLs in the visible text (`https://host/abc...`) while the
 // href holds the full URL, so the text alone is a dead link. When the text is
-// the URL itself — equal to the href, a prefix of it, or ending in "..."/"…" —
-// the bare href is emitted; otherwise markdown [text](href) keeps both. Other
-// attributes (rel="nofollow") are dropped.
+// the URL itself — equal to the href or a prefix of it, with or without its
+// scheme, once a trailing "..."/"…" is cut — the bare href is emitted;
+// otherwise markdown [text](href) keeps both, so a label such as "Continue
+// reading…" survives. Other attributes (rel="nofollow") are dropped.
 //
 // The output is still HTML-encoded: cleanHTML strips tags and unescapes the
 // whole string afterwards, so the decoded href is re-escaped here to be
@@ -58,11 +59,21 @@ func rewriteAnchor(a string) string {
 		return inner
 	}
 	text := strings.TrimSpace(html.UnescapeString(hnTagRE.ReplaceAllString(inner, "")))
-	if text == "" || strings.HasPrefix(href, text) ||
-		strings.HasSuffix(text, "...") || strings.HasSuffix(text, "…") {
+	if text == "" || urlText(text, href) {
 		return html.EscapeString(href)
 	}
 	return "[" + inner + "](" + html.EscapeString(href) + ")"
+}
+
+// urlText reports whether text is href as HN displays it: the URL or a prefix
+// of it, with or without the scheme, possibly shortened with "..." or "…".
+func urlText(text, href string) bool {
+	stem := strings.TrimSuffix(strings.TrimSuffix(text, "..."), "…")
+	if stem == "" {
+		return false
+	}
+	_, bare, _ := strings.Cut(href, "://")
+	return strings.HasPrefix(href, stem) || strings.HasPrefix(bare, stem)
 }
 
 // flattenComments walks the Algolia children tree in pre-order and appends each

@@ -42,6 +42,11 @@ func TestCleanHTMLLinks(t *testing.T) {
 			want: "https://example.com/a/very/long/path",
 		},
 		{
+			name: "custom text ending in an ellipsis stays a markdown link",
+			in:   `<a href="https:&#x2F;&#x2F;example.com&#x2F;post" rel="nofollow">Continue reading…</a> or <a href="https:&#x2F;&#x2F;example.com&#x2F;more">more...</a>`,
+			want: "[Continue reading…](https://example.com/post) or [more...](https://example.com/more)",
+		},
+		{
 			name: "short link where text equals href",
 			in:   `see <a href="https:&#x2F;&#x2F;go.dev&#x2F;doc" rel="nofollow">https:&#x2F;&#x2F;go.dev&#x2F;doc</a> first`,
 			want: "see https://go.dev/doc first",
