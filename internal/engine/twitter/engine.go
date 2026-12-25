@@ -274,7 +274,7 @@ func (e *Engine) get(ctx context.Context, c *httpx.Client, apiURL, source string
 		defer release()
 	}
 	resp, err := c.DoRetry(ctx, http.MethodGet, apiURL, nil,
-		map[string]string{"Accept": "application/json"}, httpx.RetryConfig{MaxAttempts: 2})
+		map[string]string{"Accept": "application/json"}, httpx.RetryConfig{MaxAttempts: 2, BaseDelay: retryBaseDelay})
 	if err != nil {
 		return nil, httpx.ClassifyClientError(err, domain.KindUpstreamError)
 	}
@@ -310,7 +310,7 @@ func (e *Engine) resolveShortLink(ctx context.Context, rawURL string) (string, e
 		}
 		defer release()
 	}
-	resp, err := e.tco.DoRetry(ctx, http.MethodHead, rawURL, nil, nil, httpx.RetryConfig{MaxAttempts: 2})
+	resp, err := e.tco.DoRetry(ctx, http.MethodHead, rawURL, nil, nil, httpx.RetryConfig{MaxAttempts: 2, BaseDelay: retryBaseDelay})
 	if err != nil {
 		return "", httpx.ClassifyClientError(err, domain.KindUpstreamError)
 	}
@@ -498,3 +498,7 @@ func nonEmpty(s, fallback string) string {
 }
 
 func sameHandle(a, b string) bool { return a != "" && strings.EqualFold(a, b) }
+
+// retryBaseDelay is the first backoff before a retry: the httpx default.
+// A var so the tests can shorten it (see main_test.go).
+var retryBaseDelay = 500 * time.Millisecond

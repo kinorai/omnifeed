@@ -779,7 +779,7 @@ func (e *Engine) crawlRung(ctx context.Context, rawURL string, o crawlOpts) (dom
 	// deterministic page costs at most 2× one crawl, not 3×.
 	resp, err := e.client.DoRetry(ctx, http.MethodPost, e.endpoint, body,
 		e.headers(),
-		httpx.RetryConfig{MaxAttempts: 2, RetryableStatus: antibot.RetryableStatus})
+		httpx.RetryConfig{MaxAttempts: 2, BaseDelay: retryBaseDelay, RetryableStatus: antibot.RetryableStatus})
 	if err != nil {
 		return domain.Document{}, classifyCrawlError(err)
 	}
@@ -1127,3 +1127,7 @@ func consentBypassURL(rawURL string) string {
 	u.RawQuery = q.Encode()
 	return u.String()
 }
+
+// retryBaseDelay is the first backoff before a retry: the httpx default.
+// A var so the tests can shorten it (see main_test.go).
+var retryBaseDelay = 500 * time.Millisecond
