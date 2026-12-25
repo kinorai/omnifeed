@@ -125,8 +125,9 @@ type Config struct {
 
 // Limiter admits outbound requests against state shared through Redis.
 type Limiter struct {
-	cfg  Config
-	sems sync.Map // host → chan struct{}
+	cfg       Config
+	sems      sync.Map     // host → *hostSem
+	lastSweep atomic.Int64 // unix nanos of the last idle-semaphore sweep
 
 	// nonce keeps two admissions in the same millisecond distinct as ZSET
 	// members. The random prefix is what makes it unique across replicas.
@@ -180,12 +181,18 @@ func New(cfg Config) *Limiter {
 func (l *Limiter) Acquire(ctx context.Context, engine, rawURL string) (func(), error) {
 	start := time.Now()
 	host := hostOf(rawURL)
-	sem := l.semFor(host)
+	hs := l.semFor(host)
 	select {
-	case sem <- struct{}{}:
+	case hs.sem <- struct{}{}:
 	case <-ctx.Done():
+		hs.done()
 		l.observeWait(engine, "canceled", start)
 		return nil, ctx.Err()
+	}
+	// drop gives the slot back and the reference semFor took.
+	drop := func() {
+		<-hs.sem
+		hs.done()
 	}
 
 	winKey, nextKey, inflightKey := l.keys(host)
@@ -194,7 +201,7 @@ func (l *Limiter) Acquire(ctx context.Context, engine, rawURL string) (func(), e
 		wait, bookedNonce, err := l.book(ctx, winKey, nextKey, inflightKey)
 		nonce = bookedNonce
 		if err != nil {
-			<-sem
+			drop()
 			// A caller that walked away mid-EVALSHA is not a backend failure:
 			// the redis client reports the CALLER's dead ctx as its own error,
 			// and wrapping that would open FallbackLimiter's circuit against a
@@ -222,7 +229,7 @@ func (l *Limiter) Acquire(ctx context.Context, engine, rawURL string) (func(), e
 		// decide the verdict would refuse waits that do fit. Nothing is booked
 		// on this path, so there is nothing to hand back.
 		if budget, hasBudget := httpx.RemainingBudget(ctx); hasBudget && wait > budget {
-			<-sem
+			drop()
 			l.observeWait(engine, "budget_exceeded", start)
 			return nil, &httpx.WaitBudgetError{RetryAfter: wait}
 		}
@@ -230,7 +237,7 @@ func (l *Limiter) Acquire(ctx context.Context, engine, rawURL string) (func(), e
 		// on it. The wait itself is not booked, so retrying is the whole
 		// protocol: another pod may have taken the opening meanwhile.
 		if !sleepCtx(ctx, wait+jitter()) {
-			<-sem
+			drop()
 			l.observeWait(engine, "canceled", start)
 			return nil, ctx.Err()
 		}
@@ -239,7 +246,7 @@ func (l *Limiter) Acquire(ctx context.Context, engine, rawURL string) (func(), e
 	l.observeWait(engine, "acquired", start)
 	return func() {
 		l.release(nextKey, inflightKey, nonce)
-		<-sem
+		drop()
 	}, nil
 }
 
@@ -349,17 +356,82 @@ func (l *Limiter) keys(host string) (win, next, inflight string) {
 	return base + ":win", base + ":next", base + ":inflight"
 }
 
-// semFor sizes the per-pod semaphore. When a cluster cap is configured the pod
-// must be willing to admit at least that many, or the smaller local bound wins
-// and the cluster cap never binds — a misconfiguration that looks exactly like
-// the cap not working.
-func (l *Limiter) semFor(host string) chan struct{} {
-	if v, ok := l.sems.Load(host); ok {
-		return v.(chan struct{})
+// semSweepEvery is how often Acquire looks for idle per-host semaphores to
+// drop, and semIdle the least time one must sit unused before it goes. The
+// pacing state lives in Redis, so a dropped semaphore loses nothing: only the
+// pod's in-flight count, which is zero when it goes. Same scheme as
+// httpx.DomainLimiter's slots.
+const (
+	semSweepEvery = time.Minute
+	semIdle       = 5 * time.Minute
+)
+
+// hostSem is one host's per-pod semaphore. refs counts the callers between
+// semFor and done, so the sweep never drops one in use; a dropped one is
+// marked dead so a caller that loaded it just before looks it up again.
+type hostSem struct {
+	sem      chan struct{}
+	mu       sync.Mutex
+	refs     int
+	lastUsed time.Time
+	dead     bool
+}
+
+// done drops the reference semFor took.
+func (h *hostSem) done() {
+	h.mu.Lock()
+	h.refs--
+	h.lastUsed = time.Now()
+	h.mu.Unlock()
+}
+
+// semFor returns host's per-pod semaphore with a reference held; callers
+// release it with done. When a cluster cap is configured the pod must be
+// willing to admit at least that many, or the smaller local bound wins and the
+// cluster cap never binds — a misconfiguration that looks exactly like the cap
+// not working.
+func (l *Limiter) semFor(host string) *hostSem {
+	l.maybeSweep(time.Now())
+	for {
+		v, ok := l.sems.Load(host)
+		if !ok {
+			n := max(l.cfg.ClusterConcurrency, l.cfg.MaxConcurrent, 1)
+			v, _ = l.sems.LoadOrStore(host, &hostSem{sem: make(chan struct{}, n)})
+		}
+		h := v.(*hostSem)
+		h.mu.Lock()
+		if h.dead {
+			h.mu.Unlock()
+			continue
+		}
+		h.refs++
+		h.mu.Unlock()
+		return h
 	}
-	n := max(l.cfg.ClusterConcurrency, l.cfg.MaxConcurrent, 1)
-	v, _ := l.sems.LoadOrStore(host, make(chan struct{}, n))
-	return v.(chan struct{})
+}
+
+// maybeSweep runs sweep at most once per semSweepEvery, on whichever caller
+// gets there first.
+func (l *Limiter) maybeSweep(now time.Time) {
+	last := l.lastSweep.Load()
+	if now.UnixNano()-last < int64(semSweepEvery) || !l.lastSweep.CompareAndSwap(last, now.UnixNano()) {
+		return
+	}
+	l.sweep(now)
+}
+
+// sweep drops every semaphore no caller holds that sat unused for semIdle.
+func (l *Limiter) sweep(now time.Time) {
+	l.sems.Range(func(key, val any) bool {
+		h := val.(*hostSem)
+		h.mu.Lock()
+		if h.refs == 0 && now.Sub(h.lastUsed) > semIdle {
+			h.dead = true
+			l.sems.CompareAndDelete(key, h)
+		}
+		h.mu.Unlock()
+		return true
+	})
 }
 
 func (l *Limiter) nonce() string {

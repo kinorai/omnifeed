@@ -233,7 +233,7 @@ func TestClusterConcurrencyOffKeepsLegacyBehaviour(t *testing.T) {
 // like the cap being broken.
 func TestSemaphoreRisesToClusterConcurrency(t *testing.T) {
 	l, _, _ := newFixture(t, Config{MaxConcurrent: 1, ClusterConcurrency: 6})
-	if got := cap(l.semFor("example.com")); got != 6 {
+	if got := cap(l.semFor("example.com").sem); got != 6 {
 		t.Fatalf("semaphore capacity: got %d, want 6 (the cluster cap)", got)
 	}
 }
