@@ -7,15 +7,22 @@
 openapi: 3.0.3
 info:
   title: omnifeed
-  version: 0.10.1
+  # The omnifeed release this description was last checked against.
+  version: 0.45.1
   description: |
-    Self-hosted web search + LLM-friendly crawling with a dedicated Reddit engine.
+    Self-hosted web search + LLM-friendly crawling, with dedicated engines for
+    Reddit, Hacker News, GitHub, Bluesky, Discourse, Stack Exchange, X/Twitter,
+    YouTube and the App Store.
 
     This spec covers the two bearer-authenticated JSON endpoints served on the
     loader port (`OMNIFEED_LISTEN_ADDR`, default `:8080`):
 
     - `POST /crawl` — URL → content (Open WebUI external-loader contract)
-    - `POST /search` — query → ranked result URLs (only when SearXNG is configured)
+    - `POST /search` — query → ranked result URLs (only when a searcher is configured)
+
+    Failures carry a stable error code (`code` on `/search`, `error_code` in a
+    failed `/crawl` document's metadata) and a `retryable` flag: see
+    docs/errors.md. Branch on the code, never on the message text.
 
     The MCP transport (JSON-RPC at `/mcp`, default `:8081`) and the health/metrics
     endpoints (`/livez`, `/readyz`, `/metrics`, default `:9090`) are documented in
@@ -34,21 +41,30 @@ paths:
       operationId: crawl
       summary: URL → content (Open WebUI external-loader contract)
       description: |
-        Fetches each URL and returns LLM-friendly content. Reddit URLs come back as
-        the full comment tree encoded in TOON (or JSON); every other URL renders to
-        markdown via crawl4ai. The response shape matches a LangChain / LlamaIndex
-        `Document`.
+        Fetches each URL and returns LLM-friendly content. A URL a dedicated engine
+        claims comes from that site's API (Reddit threads as a TOON or JSON comment
+        tree; Hacker News, Bluesky, Discourse and Stack Exchange threads as TOON);
+        every other URL renders to markdown via crawl4ai. The response shape
+        matches a LangChain / LlamaIndex `Document`.
 
         URLs are fetched concurrently. A per-URL failure does not fail the request:
-        that element is returned with `metadata.error = "true"` and an error marker
-        in `page_content`.
+        that element is returned with `metadata.error = "true"`, `error_code`,
+        `retryable` (and `retry_after_s` when known), and the reason in
+        `page_content`. The page content of one response is capped
+        (`OMNIFEED_CRAWL_MAX_RESPONSE_MB`, default 256): a page past the cap comes
+        back as such an error, to request on its own.
 
-        The query parameters affect Reddit URLs only.
+        `format`, `expand`, `depth` and `nocreated` affect Reddit URLs (`format`
+        also X/Twitter); `scan_full_page` affects generic renders; `no_cache`
+        applies to every URL.
       parameters:
         - name: format
           in: query
           required: false
-          description: Reddit output encoding.
+          description: >-
+            Output encoding of Reddit threads and X/Twitter posts and timelines.
+            Set, a failed dedicated engine returns its error instead of a
+            browser render of the URL.
           schema:
             type: string
             enum: [toon, json]
@@ -75,6 +91,26 @@ paths:
           schema:
             type: string
             enum: ["1"]
+        - name: scan_full_page
+          in: query
+          required: false
+          description: >-
+            Generic renders: `true` scrolls the whole page so append-style feeds
+            load more items (several seconds slower); `false` turns the scroll off
+            where `OMNIFEED_CRAWL4AI_SCAN_FULL_PAGE` turns it on. Absent = the
+            deployment default.
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: no_cache
+          in: query
+          required: false
+          description: >-
+            `true` (or `1`) skips the response cache for this batch; the fresh
+            result still refreshes it.
+          schema:
+            type: string
+            enum: ["true", "1"]
       requestBody:
         required: true
         content:
@@ -108,9 +144,11 @@ paths:
       operationId: search
       summary: query → ranked result URLs
       description: |
-        Runs a web search via the configured SearXNG upstream and returns ranked
-        result URLs. Exposed only when `OMNIFEED_SEARXNG_URL` is set; otherwise the
-        route is not mounted and requests get a 404.
+        Runs a web search through the configured searchers (`OMNIFEED_SEARCHERS`:
+        SearXNG, then TinyFish as the backup) and returns ranked result URLs.
+        Exposed only when a searcher is configured (`OMNIFEED_SEARXNG_URL` and/or
+        `OMNIFEED_TINYFISH_API_KEY`); otherwise the route is not mounted and
+        requests get a 404.
       requestBody:
         required: true
         content:
@@ -122,6 +160,7 @@ paths:
               limit: 10
               time_range: week
               language: en
+              site: reddit.com
       responses:
         "200":
           description: Ranked search results.
@@ -138,11 +177,11 @@ paths:
         "405":
           $ref: "#/components/responses/MethodNotAllowed"
         "502":
-          description: The SearXNG upstream failed.
+          description: Every searcher failed.
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Error"
+                $ref: "#/components/schemas/SearchError"
 components:
   securitySchemes:
     bearerAuth:
@@ -178,7 +217,13 @@ components:
           type: object
           description: >-
             Free-form string metadata; always includes `source` (the fetched URL).
-            On a per-URL failure, `error` is `"true"`.
+            On a per-URL failure, `error` is `"true"`, `error_code` is one of the
+            codes in docs/errors.md, `retryable` is `"true"` or `"false"`, and
+            `retry_after_s` is set when the wait is known. A degraded success
+            can carry `partial: "true"` with `partial_reason`, or
+            `fallback_from` (the dedicated engine that failed before a browser
+            render). `cache` is `hit`, `miss` or `bypass` when a response cache
+            is configured.
           additionalProperties:
             type: string
     SearchRequest:
@@ -187,6 +232,7 @@ components:
       properties:
         query:
           type: string
+          description: Must not be blank.
         limit:
           type: integer
           default: 10
@@ -198,6 +244,11 @@ components:
         language:
           type: string
           description: e.g. `en`, `fr`. Empty = upstream default.
+        site:
+          type: string
+          description: >-
+            Restrict results to one site, as a bare hostname (`reddit.com`,
+            `news.ycombinator.com`). Empty = the whole web.
     SearchResult:
       type: object
       required: [title, url]
@@ -219,11 +270,32 @@ components:
       properties:
         error:
           type: string
+    SearchError:
+      type: object
+      required: [error, code, retryable]
+      properties:
+        error:
+          type: string
+          description: Human-readable; its wording changes between releases.
+        code:
+          type: string
+          description: Stable error code (docs/errors.md).
+          enum: [rate_limited, blocked, captcha, timeout, thin_content, not_found,
+            upstream_error, quota_exhausted, invalid_request, dns_blocked]
+        retryable:
+          type: boolean
+        retry_after_s:
+          type: integer
+          description: Seconds to wait before retrying, when known.
+        upstream_status:
+          type: integer
+          description: The upstream's HTTP status, when it answered one.
   responses:
     BadRequest:
       description: >-
-        Malformed request — bad JSON, empty or oversized `urls`, an invalid URL, or
-        an unsupported `time_range`.
+        Malformed request — bad JSON, empty or oversized `urls`, an invalid URL, a
+        blank `query`, an unsupported `time_range`, or a `site` that is not a bare
+        hostname.
       content:
         application/json:
           schema:
