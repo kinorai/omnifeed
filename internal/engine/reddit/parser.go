@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/kinorai/omnifeed/internal/domain"
 )
 
 var (
@@ -65,8 +67,12 @@ func ParseThread(raw []byte, opts Options) (Thread, error) {
 	return thread, nil
 }
 
-// ParseMoreChildren parses the /api/morechildren response: { json: { data: { things: [...] } } }
-func ParseMoreChildren(raw []byte, opts Options) ([]Comment, []Gap, error) {
+// ParseMoreChildren parses the /api/morechildren response:
+// { json: { errors: [...], data: { things: [...] } } }. returned lists the ID
+// of every thing Reddit sent back, removed comments and "more" stubs included:
+// those are the requested IDs this round filled. A non-empty errors array is
+// Reddit refusing the round (e.g. RATELIMIT) behind an HTTP 200.
+func ParseMoreChildren(raw []byte, opts Options) (comments []Comment, gaps []Gap, returned []string, err error) {
 	var wrap struct {
 		JSON struct {
 			Errors []json.RawMessage `json:"errors"`
@@ -76,10 +82,24 @@ func ParseMoreChildren(raw []byte, opts Options) ([]Comment, []Gap, error) {
 		} `json:"json"`
 	}
 	if err := json.Unmarshal(raw, &wrap); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	c, g := walkChildren(wrap.JSON.Data.Things, opts)
-	return c, g, nil
+	if len(wrap.JSON.Errors) > 0 {
+		return nil, nil, nil, &domain.FetchError{Kind: domain.KindUpstreamError,
+			Err: fmt.Errorf("morechildren: reddit returned errors: %s", wrap.JSON.Errors[0])}
+	}
+	for _, t := range wrap.JSON.Data.Things {
+		var id struct {
+			Data struct {
+				ID string `json:"id"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(t, &id) == nil && id.Data.ID != "" {
+			returned = append(returned, id.Data.ID)
+		}
+	}
+	comments, gaps = walkChildren(wrap.JSON.Data.Things, opts)
+	return comments, gaps, returned, nil
 }
 
 func walkChildren(children []json.RawMessage, opts Options) ([]Comment, []Gap) {
@@ -165,9 +185,11 @@ func makeGap(d rawMoreData) Gap {
 }
 
 // MergeExpanded folds newly-fetched comments/gaps into the existing thread,
-// dedupes by ID, removes fulfilled child IDs from the gaps that triggered the
-// fetch, and drops gaps that no longer carry any children.
-func MergeExpanded(thread *Thread, newC []Comment, newG []Gap, requestedIDs []string, usedGapIdx []int) {
+// dedupes by ID, removes the child IDs Reddit sent back (returnedIDs, see
+// ParseMoreChildren) from the gaps that triggered the fetch, and drops gaps
+// that no longer carry any children. A requested ID Reddit did not send back
+// stays in its gap: those replies are still missing.
+func MergeExpanded(thread *Thread, newC []Comment, newG []Gap, returnedIDs []string, usedGapIdx []int) {
 	seen := make(map[string]bool, len(thread.Comments)+len(newC))
 	for _, c := range thread.Comments {
 		seen[c.ID] = true
@@ -180,14 +202,15 @@ func MergeExpanded(thread *Thread, newC []Comment, newG []Gap, requestedIDs []st
 		thread.Comments = append(thread.Comments, c)
 	}
 
-	fulfilled := make(map[string]bool, len(requestedIDs))
-	for _, id := range requestedIDs {
+	fulfilled := make(map[string]bool, len(returnedIDs))
+	for _, id := range returnedIDs {
 		fulfilled[id] = true
 	}
 	for _, idx := range usedGapIdx {
 		if idx >= len(thread.Gaps) {
 			continue
 		}
+		before := len(thread.Gaps[idx].Children)
 		remaining := thread.Gaps[idx].Children[:0]
 		for _, child := range thread.Gaps[idx].Children {
 			if !fulfilled[child] {
@@ -195,7 +218,9 @@ func MergeExpanded(thread *Thread, newC []Comment, newG []Gap, requestedIDs []st
 			}
 		}
 		thread.Gaps[idx].Children = remaining
-		thread.Gaps[idx].Count = len(remaining)
+		// Count is Reddit's figure for the branch, which can exceed the listed
+		// children: lower it by what was filled, never below what is left.
+		thread.Gaps[idx].Count = max(thread.Gaps[idx].Count-(before-len(remaining)), len(remaining))
 	}
 
 	keep := thread.Gaps[:0]

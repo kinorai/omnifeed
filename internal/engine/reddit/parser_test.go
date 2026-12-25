@@ -90,7 +90,7 @@ func TestParseThread_KeepsDepthOnRequest(t *testing.T) {
 
 func TestParseMoreChildren_Fixture(t *testing.T) {
 	raw := mustReadFixture(t, "morechildren.json")
-	comments, gaps, err := ParseMoreChildren(raw, defaultOpts())
+	comments, gaps, _, err := ParseMoreChildren(raw, defaultOpts())
 	if err != nil {
 		t.Fatalf("ParseMoreChildren: %v", err)
 	}
@@ -514,5 +514,15 @@ func TestParseSubredditListing(t *testing.T) {
 	}
 	if posts[0].Created != 1700000000 {
 		t.Errorf("posts[0].Created = %d, want 1700000000", posts[0].Created)
+	}
+}
+
+// Only the IDs Reddit sent back leave their gap. Count is Reddit's own figure
+// (it can exceed the listed children) and drops by what was filled.
+func TestMergeExpanded_KeepsUnreturnedIDs(t *testing.T) {
+	thread := Thread{Gaps: []Gap{{Type: "more", ParentID: "a", Depth: 1, Count: 10, Children: []string{"b", "c", "d"}}}}
+	MergeExpanded(&thread, []Comment{{ID: "b", ParentID: "a"}}, nil, []string{"b"}, []int{0})
+	if len(thread.Gaps) != 1 || strings.Join(thread.Gaps[0].Children, ",") != "c,d" || thread.Gaps[0].Count != 9 {
+		t.Errorf("gaps = %+v, want one gap with children [c d] and count 9", thread.Gaps)
 	}
 }

@@ -91,6 +91,31 @@ func TestCrawl_CompleteExpansionIsNotPartial(t *testing.T) {
 	}
 }
 
+// A morechildren answer that brings back none of the requested IDs (Reddit
+// dropped them, or refused the round in json.errors) leaves the gaps in
+// place: the replies are still missing, never silently gone.
+func TestCrawl_UnfilledMoreChildrenKeepsGaps(t *testing.T) {
+	gapsOf := func(more string) string {
+		e := partialEngine(t, func(r *http.Request) *http.Response { return reply(r, 200, more, nil) })
+		doc, err := e.Crawl(context.Background(), partialURL, domain.EngineOptions{})
+		if err != nil {
+			t.Fatalf("Crawl: %v", err)
+		}
+		return doc.Metadata["gaps"] + "/" + doc.Metadata[domain.PartialReasonKey]
+	}
+	unexpanded := func() string {
+		e := partialEngine(t, func(r *http.Request) *http.Response { return reply(r, 500, "", nil) })
+		doc, _ := e.Crawl(context.Background(), partialURL, domain.EngineOptions{RedditMaxRounds: new(int)})
+		return doc.Metadata["gaps"]
+	}()
+	if got := gapsOf(`{"json":{"errors":[],"data":{"things":[]}}}`); got != unexpanded+"/" {
+		t.Errorf("empty answer: gaps/partial_reason = %s, want %s/ (the unexpanded gaps)", got, unexpanded)
+	}
+	if got := gapsOf(`{"json":{"errors":[["RATELIMIT","you are doing that too much","ratelimit"]],"data":{"things":[]}}}`); got != unexpanded+"/upstream_error" {
+		t.Errorf("json.errors answer: gaps/partial_reason = %s, want %s/upstream_error", got, unexpanded)
+	}
+}
+
 // expand 0 turns expansion off: no /api/morechildren round is sent. Without
 // expand the engine's default rounds run.
 func TestCrawl_ExpandZeroSendsNoRound(t *testing.T) {
