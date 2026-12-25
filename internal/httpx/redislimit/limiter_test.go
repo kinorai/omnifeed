@@ -131,7 +131,7 @@ func TestAcquireOnDeadRedisIsUnavailable(t *testing.T) {
 
 	// The semaphore slot must have been given back, or a dead Redis would
 	// permanently wedge the host even after the fallback takes over.
-	sem := l.semFor("example.com")
+	sem := l.semFor("example.com").sem
 	if len(sem) != 0 {
 		t.Fatalf("semaphore holds %d slots after a failure, want 0", len(sem))
 	}
@@ -354,7 +354,7 @@ func TestAcquireDiscriminatesCallerCancellationFromBackendFailure(t *testing.T) 
 				t.Fatalf("keys written after a failed acquire: %v", m.Keys())
 			}
 			// And the slot is back, or the host stays wedged for good.
-			if sem := l.semFor("example.com"); len(sem) != 0 {
+			if sem := l.semFor("example.com").sem; len(sem) != 0 {
 				t.Fatalf("semaphore holds %d slots, want 0", len(sem))
 			}
 		})
@@ -553,5 +553,31 @@ func TestUnreachableTellsADeadRedisFromAnErrorReply(t *testing.T) {
 	_, err = l.Acquire(context.Background(), "crawl4ai", "https://example.com/b")
 	if !l.Unreachable(err) {
 		t.Fatalf("Unreachable(%v) = false, want true for a dead Redis", err)
+	}
+}
+
+// A host's semaphore is dropped once no caller holds it and it sat unused for
+// semIdle, so every host a caller ever named does not keep one for the life of
+// the process. A held one stays, whatever its age.
+func TestSweepDropsIdleSemaphores(t *testing.T) {
+	l, _, _ := newFixture(t, Config{MaxConcurrent: 1})
+	for _, h := range []string{"a", "b", "c"} {
+		release, err := l.Acquire(context.Background(), "crawl4ai", "https://"+h+".example.com/x")
+		if err != nil {
+			t.Fatalf("Acquire %s: %v", h, err)
+		}
+		release()
+	}
+	held, err := l.Acquire(context.Background(), "crawl4ai", "https://held.example.com/x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held()
+
+	l.sweep(time.Now().Add(semIdle + time.Second))
+	var left []string
+	l.sems.Range(func(k, _ any) bool { left = append(left, k.(string)); return true })
+	if len(left) != 1 || left[0] != "held.example.com" {
+		t.Fatalf("semaphores left = %v, want only the held host", left)
 	}
 }
