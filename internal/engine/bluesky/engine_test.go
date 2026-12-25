@@ -209,6 +209,10 @@ func TestCrawlThreadTruncates(t *testing.T) {
 	if doc.Metadata["truncated_from"] != "510" {
 		t.Errorf("truncated_from = %q, want 510", doc.Metadata["truncated_from"])
 	}
+	// Agents read the body, not _meta: the cut is stated there too.
+	if !strings.Contains(doc.PageContent, "total_replies: 510") || !strings.Contains(doc.PageContent, "truncated: true") {
+		t.Errorf("body does not state the cut:\n%.300s", doc.PageContent)
+	}
 }
 
 // A post URL for a REPLY must carry its ancestor chain: bsky.app URLs look the
