@@ -15,7 +15,7 @@ services:
     # SearXNG publishes no semver releases — dated tags are the only release
     # scheme. Keep this tag the same as SEARXNG_IMAGE in scripts/container (and
     # docs/apple-container.md): Dependabot bumps this file only.
-    image: searxng/searxng:2026.8.22-9fea41204
+    image: searxng/searxng:2026.10.4-d48c4b555
     container_name: searxng
     volumes:
       - ./searxng/settings.yml:/etc/searxng/settings.yml:ro

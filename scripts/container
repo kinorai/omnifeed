@@ -67,7 +67,7 @@ load_env_file "$REPO/.env"
 # generates a shared token, hands it to both sides, and turns on execute_js. Every
 # image is overridable; `--platform` below fails fast if a tag lacks arm64.
 # Same SearXNG tag as docker-compose.yml, which Dependabot bumps: keep in step.
-SEARXNG_IMAGE="${SEARXNG_IMAGE:-searxng/searxng:2026.8.22-9fea41204}"
+SEARXNG_IMAGE="${SEARXNG_IMAGE:-searxng/searxng:2026.10.4-d48c4b555}"
 CRAWL4AI_IMAGE="${CRAWL4AI_IMAGE:-unclecode/crawl4ai:0.9.5}"
 OMNIFEED_IMAGE="${OMNIFEED_IMAGE:-kinorai/omnifeed:latest}"
 RSSHUB_IMAGE="${RSSHUB_IMAGE:-diygod/rsshub:2026-11-24}"
