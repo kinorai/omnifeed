@@ -50,6 +50,12 @@ func (e *Engine) document(b bundle, rawURL string, opts domain.EngineOptions) (d
 	if len(b.Thread) > 0 {
 		meta["thread_posts"] = strconv.Itoa(len(b.Thread))
 	}
+	if b.Truncated {
+		// FxTwitter may serve the whole text next time: keep the cut one out
+		// of the response cache.
+		meta[domain.PartialKey] = "true"
+		meta[domain.PartialReasonKey] = partialTextTruncated
+	}
 	e.logger.Info("twitter crawl complete", "source", rawURL, "upstream", b.Source, "bytes", len(content))
 	return domain.Document{PageContent: content, Metadata: meta}, nil
 }
@@ -72,6 +78,13 @@ func encode(opts domain.EngineOptions, structured func() any, markdown func() st
 	}
 	return string(raw), format, nil
 }
+
+// partialTextTruncated is the partial_reason of a document holding a post
+// whose text is a cut prefix.
+const partialTextTruncated = "text_truncated"
+
+// truncatedNote flags a timeline post whose text is a cut prefix.
+const truncatedNote = "**Text truncated:** only the first ~275 characters of this post were available."
 
 // renderMarkdown lays the post out for an LLM reader: header line, parents,
 // text, attachments, article, self-thread, replies.

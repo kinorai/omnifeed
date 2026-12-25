@@ -225,6 +225,9 @@ func (e *Engine) crawlPost(ctx context.Context, rawURL, id string, opts domain.E
 	}
 	doc.Metadata["upstream"] = sourceCrawl4AI
 	doc.Metadata["id"] = id
+	// A page render is the same stand-in the registry's fallback serves, so it
+	// carries the same mark and the response cache does not keep it.
+	doc.Metadata[domain.FallbackFromKey] = e.Name()
 	return doc, nil
 }
 

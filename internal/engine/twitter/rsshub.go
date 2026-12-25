@@ -187,7 +187,8 @@ func redactURL(err error, base string) error {
 // loaded it (with its counts) or it is the bare RSSHub item.
 type timelinePost struct {
 	post
-	hydrated bool
+	hydrated  bool
+	truncated bool // the post chain had only a cut prefix of the text
 }
 
 // hydrate turns RSSHub items into posts, in RSSHub's order, loading each one
@@ -224,7 +225,7 @@ func (e *Engine) hydrate(ctx context.Context, items []rsshubItem, noCache bool) 
 				errs[i] = err
 				return
 			}
-			posts[i] = timelinePost{post: b.Post, hydrated: true}
+			posts[i] = timelinePost{post: b.Post, hydrated: true, truncated: b.Truncated}
 		})
 	}
 	wg.Wait()
@@ -343,6 +344,7 @@ func (e *Engine) timelineDocument(t target, posts []timelinePost, failed int, fi
 			for _, p := range posts {
 				o := outPost(p.post)
 				o.CountsMissing = !p.hydrated
+				o.TextTruncated = p.truncated
 				tl.Posts = append(tl.Posts, o)
 			}
 			return tl
@@ -368,6 +370,17 @@ func (e *Engine) timelineDocument(t target, posts []timelinePost, failed int, fi
 	}
 	if t.kind == kindHome || t.kind == kindFollowing {
 		meta[domain.PrivateKey] = "true"
+	}
+	truncated := 0
+	for _, p := range posts {
+		if p.truncated {
+			truncated++
+		}
+	}
+	if truncated > 0 {
+		meta[domain.PartialKey] = "true"
+		meta[domain.PartialReasonKey] = partialTextTruncated
+		meta["truncated_posts"] = strconv.Itoa(truncated)
 	}
 	if failed > 0 {
 		meta[domain.PartialKey] = "true"
@@ -415,6 +428,9 @@ func renderTimeline(tl Timeline, posts []timelinePost) string {
 		}
 		if body := postBody(p.post); body != "" {
 			w.WriteString("\n" + body + "\n")
+		}
+		if p.truncated {
+			w.WriteString("\n" + truncatedNote + "\n")
 		}
 	}
 	return w.String()

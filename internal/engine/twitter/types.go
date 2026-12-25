@@ -400,4 +400,7 @@ type OutPost struct {
 	// CountsMissing marks a timeline post the post chain could not load: its
 	// likes, reposts, replies and views are unknown, not zero.
 	CountsMissing bool `json:"counts_missing,omitempty" toon:"counts_missing,omitempty"`
+	// TextTruncated marks a timeline post the post chain loaded with only a
+	// cut prefix of its text (see bundle.Truncated).
+	TextTruncated bool `json:"text_truncated,omitempty" toon:"text_truncated,omitempty"`
 }
