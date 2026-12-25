@@ -146,8 +146,12 @@ func TestRetryAfterHookCapsThePenalty(t *testing.T) {
 // Pacing can be off (searxngLimiter returns nil) while the client still sees a
 // 429: the hook must count it and not panic.
 func TestRetryAfterHookWithoutALimiter(t *testing.T) {
-	hook := retryAfterHook(nil, observability.NewMetrics())
+	metrics := observability.NewMetrics()
+	hook := retryAfterHook(nil, metrics)
 	hook("searxng", "http://searxng:8080/search", time.Second)
+	if got := counterValue(t, metrics.RatelimitPenalties.WithLabelValues("searxng")); got != 1 {
+		t.Fatalf("omnifeed_ratelimit_penalties_total{upstream=searxng} = %v, want 1", got)
+	}
 }
 
 // crawl4ai is a proxy: the request that gets the 429 goes to the crawl4ai

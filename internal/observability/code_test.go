@@ -4,6 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,18 +17,54 @@ import (
 
 // Every FailureKind has an explicit row in codeFor: a new kind must be mapped
 // (and documented in docs/errors.md) deliberately, not inherit the default.
+// The kinds are read from the domain source, so a new constant cannot be
+// left out of this list.
 func TestClassify_EveryKindMapped(t *testing.T) {
-	kinds := []domain.FailureKind{
-		domain.KindCaptcha, domain.KindHTTP403, domain.KindHTTP429, domain.KindBotBlock,
-		domain.KindThinContent, domain.KindTimeout, domain.KindCanceled, domain.KindUpstreamError,
-		domain.KindUpstreamRejected, domain.KindQuotaExhausted, domain.KindBadResponse, domain.KindLayout,
-		domain.KindDNSBlocked, domain.KindError,
+	kinds := failureKinds(t)
+	if len(kinds) < 10 {
+		t.Fatalf("found %d FailureKind constants in domain/errors.go, want them all", len(kinds))
+	}
+	doc, err := os.ReadFile("../../docs/errors.md")
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, k := range kinds {
 		if _, ok := codeFor[k]; !ok {
 			t.Errorf("FailureKind %q has no error code", k)
 		}
+		if !strings.Contains(string(doc), "| `"+string(k)+"` |") {
+			t.Errorf("FailureKind %q is not in docs/errors.md's mapping table", k)
+		}
 	}
+}
+
+// failureKinds returns the value of every FailureKind constant declared in
+// internal/domain/errors.go.
+func failureKinds(t *testing.T) []domain.FailureKind {
+	t.Helper()
+	f, err := parser.ParseFile(token.NewFileSet(), "../domain/errors.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kinds []domain.FailureKind
+	for _, d := range f.Decls {
+		g, ok := d.(*ast.GenDecl)
+		if !ok || g.Tok != token.CONST {
+			continue
+		}
+		for _, s := range g.Specs {
+			vs := s.(*ast.ValueSpec)
+			if id, ok := vs.Type.(*ast.Ident); !ok || id.Name != "FailureKind" {
+				continue
+			}
+			for _, v := range vs.Values {
+				if lit, ok := v.(*ast.BasicLit); ok {
+					kinds = append(kinds, domain.FailureKind(strings.Trim(lit.Value, `"`)))
+				}
+			}
+		}
+	}
+	return kinds
 }
 
 func TestClassify(t *testing.T) {
