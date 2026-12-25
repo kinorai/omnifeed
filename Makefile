@@ -12,12 +12,9 @@ BIN_DIR       := bin
 BINARY        := $(BIN_DIR)/omnifeed
 PKG           := ./cmd/omnifeed
 VERSION       := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-COMMIT        := $(shell git rev-parse HEAD 2>/dev/null || echo none)
-DATE          := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+# internal/version has Version only, like goreleaser and the Dockerfile stamp.
 LDFLAGS       := -s -w \
-                 -X github.com/kinorai/omnifeed/internal/version.Version=$(VERSION) \
-                 -X github.com/kinorai/omnifeed/internal/version.Commit=$(COMMIT) \
-                 -X github.com/kinorai/omnifeed/internal/version.Date=$(DATE)
+                 -X github.com/kinorai/omnifeed/internal/version.Version=$(VERSION)
 
 .PHONY: help
 help: ## Show this help
