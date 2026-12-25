@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -342,6 +343,10 @@ func TestDoRetryReportsRetryAfter(t *testing.T) {
 			maxAttempts: 3, wantCalls: 3, wantWait: 10 * time.Second},
 		{name: "reported even when the retry is vetoed", status: http.StatusTooManyRequests, retryAfter: "10",
 			maxAttempts: 3, veto: func(int, string) bool { return false }, wantCalls: 1, wantWait: 10 * time.Second},
+		// Seconds whose Duration overflows int64: the wait saturates instead
+		// of wrapping negative (which panicked in the retry jitter).
+		{name: "huge Retry-After saturates", status: http.StatusTooManyRequests, retryAfter: "9223372037",
+			maxAttempts: 2, wantCalls: 2, wantWait: time.Duration(math.MaxInt64)},
 	}
 
 	// The retry honors Retry-After (capped at MaxDelay, 4s), so the 3-attempt

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand"
 	"net/http"
 	"strconv"
@@ -187,11 +188,11 @@ func (c *Client) DoRetry(
 		// classification, drain the rest so the connection can be reused, then
 		// capture Retry-After and schedule the next attempt.
 		retryAfter := resp.Header.Get("Retry-After")
-		if secs, ok := parseRetryAfter(retryAfter); ok && c.OnRetryAfter != nil &&
+		if wait, ok := parseRetryAfter(retryAfter); ok && c.OnRetryAfter != nil &&
 			(resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable) {
 			// Reported before the veto below, so a non-transient block still
 			// hands its Retry-After on.
-			c.OnRetryAfter(upstream, url, time.Duration(secs)*time.Second)
+			c.OnRetryAfter(upstream, url, wait)
 		}
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, statusBodySnippetLimit))
 		_, _ = io.Copy(io.Discard, resp.Body)
@@ -206,8 +207,8 @@ func (c *Client) DoRetry(
 			return nil, lastErr
 		}
 
-		if secs, ok := parseRetryAfter(retryAfter); ok {
-			delay = min(time.Duration(secs)*time.Second, cfg.MaxDelay)
+		if wait, ok := parseRetryAfter(retryAfter); ok {
+			delay = min(wait, cfg.MaxDelay)
 		} else {
 			delay = min(delay*2, cfg.MaxDelay)
 		}
@@ -242,16 +243,21 @@ func (b *observedBody) Close() error {
 
 // parseRetryAfter parses the integer-seconds form of Retry-After.
 // HTTP-date form is intentionally not supported (Reddit and crawl4ai both use
-// seconds, and parsing dates here would invite clock-skew bugs).
-func parseRetryAfter(s string) (int, bool) {
+// seconds, and parsing dates here would invite clock-skew bugs). A value too
+// large for a Duration saturates at the longest one: multiplied out, it would
+// wrap negative.
+func parseRetryAfter(s string) (time.Duration, bool) {
 	if s == "" {
 		return 0, false
 	}
-	secs, err := strconv.Atoi(s)
+	secs, err := strconv.ParseInt(s, 10, 64)
 	if err != nil || secs < 0 {
 		return 0, false
 	}
-	return secs, true
+	if secs > math.MaxInt64/int64(time.Second) {
+		return time.Duration(math.MaxInt64), true
+	}
+	return time.Duration(secs) * time.Second, true
 }
 
 // statusBodySnippetLimit bounds how much of a retryable error-response body is
