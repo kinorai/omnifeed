@@ -2,6 +2,7 @@ package redislimit
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -235,5 +236,70 @@ func TestSemaphoreRisesToClusterConcurrency(t *testing.T) {
 	l, _, _ := newFixture(t, Config{MaxConcurrent: 1, ClusterConcurrency: 6})
 	if got := cap(l.semFor("example.com").sem); got != 6 {
 		t.Fatalf("semaphore capacity: got %d, want 6 (the cluster cap)", got)
+	}
+}
+
+// Every send-spaced opening has a queue behind it, so a wide jitter there adds
+// to each gap: at 500ms it cost a 20-post timeline about a second. It stays
+// above zero so that pods at different distances from Redis share the openings.
+func TestJitterIsNarrowInSendSpacedMode(t *testing.T) {
+	widest := func(cfg Config) time.Duration {
+		l := New(cfg)
+		var top time.Duration
+		for range 1000 {
+			top = max(top, l.jitter())
+		}
+		return top
+	}
+	if got := widest(Config{ClusterConcurrency: 4}); got <= 0 || got >= maxSpacedJitter {
+		t.Errorf("send-spaced: widest jitter %v, want within (0, %v)", got, maxSpacedJitter)
+	}
+	if got := widest(Config{MaxConcurrent: 4}); got <= maxSpacedJitter || got >= maxJitter {
+		t.Errorf("completion-spaced: widest jitter %v, want within (%v, %v)", got, maxSpacedJitter, maxJitter)
+	}
+}
+
+// Two pods racing for the same openings never admit closer than MinDelay, how
+// ever little jitter their waiters carry. The instants come from the window
+// ZSET, which holds Redis' own clock, so a slow test runner cannot distort them.
+func TestSendSpacingHoldsAcrossPods(t *testing.T) {
+	const (
+		delay  = 20 * time.Millisecond
+		pods   = 2
+		perPod = 8
+	)
+	podA, m, _ := newFixture(t, Config{ClusterConcurrency: 4, MinDelay: delay, Quota: 100, Window: time.Minute})
+	m.SetTime(time.Time{}) // back to the real clock: the waiters really sleep
+	podB := New(podA.cfg)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, l := range []*Limiter{podA, podB} {
+		for range perPod {
+			wg.Go(func() {
+				release, err := l.Acquire(ctx, "twitter", "https://example.com/a")
+				if err != nil {
+					t.Errorf("Acquire: %v", err)
+					return
+				}
+				release()
+			})
+		}
+	}
+	wg.Wait()
+
+	win, _, _ := podA.keys("example.com")
+	sent, err := podA.cfg.Client.ZRangeWithScores(ctx, win, 0, -1).Result()
+	if err != nil {
+		t.Fatalf("read admissions: %v", err)
+	}
+	if len(sent) != pods*perPod {
+		t.Fatalf("admissions: got %d, want %d", len(sent), pods*perPod)
+	}
+	for i := 1; i < len(sent); i++ {
+		if gap := time.Duration(sent[i].Score-sent[i-1].Score) * time.Millisecond; gap < delay {
+			t.Errorf("admissions %d and %d are %v apart, want at least %v", i-1, i, gap, delay)
+		}
 	}
 }

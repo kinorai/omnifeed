@@ -83,6 +83,18 @@ const defaultLeaseTTL = 60 * time.Second
 // wasted EVALSHAs for low queueing latency.
 const defaultConcurrencyRetry = 50 * time.Millisecond
 
+// maxJitter bounds the random extra sleep of a waiter in completion-spaced mode.
+const maxJitter = 500 * time.Millisecond
+
+// maxSpacedJitter is the same bound in send-spaced mode (ClusterConcurrency
+// above 0), where every opening is followed by a queue of waiters and the extra
+// sleep adds to each gap. Unlike the in-process limiter's it is not zero:
+// waiters here race for the opening instead of holding a booked place, and
+// without jitter the pod with the shortest round trip to Redis wins every race
+// while the other pods starve. So it only has to exceed the difference between
+// two pods' round trips.
+const maxSpacedJitter = 25 * time.Millisecond
+
 // Config describes one limiter scope. Scope separates the key spaces of
 // limiters that share a Redis instance ("domain" for crawling, "searxng" for
 // queries), so a crawl and a search never consume each other's quota.
@@ -236,7 +248,7 @@ func (l *Limiter) Acquire(ctx context.Context, engine, rawURL string) (func(), e
 		// Jitter so replicas released by the same opening do not re-synchronize
 		// on it. The wait itself is not booked, so retrying is the whole
 		// protocol: another pod may have taken the opening meanwhile.
-		if !sleepCtx(ctx, wait+jitter()) {
+		if !sleepCtx(ctx, wait+l.jitter()) {
 			drop()
 			l.observeWait(engine, "canceled", start)
 			return nil, ctx.Err()
@@ -472,14 +484,20 @@ func sleepCtx(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// jitter spreads waiters that were released by the same opening.
+// jitter spreads waiters that were released by the same opening. It never
+// brings two sends closer: the script decides each admission when the waiter
+// comes back.
 //
 // Scheduling noise, not a secret: nothing downstream is authenticated or made
 // unguessable by it, and an attacker able to predict it would learn only when a
 // politeness delay ends. crypto/rand would be slower and can fail.
 // #nosec G404 -- non-cryptographic timing jitter
-func jitter() time.Duration {
-	return time.Duration(mrand.Intn(500)) * time.Millisecond
+func (l *Limiter) jitter() time.Duration {
+	bound := maxJitter
+	if l.cfg.ClusterConcurrency > 0 {
+		bound = maxSpacedJitter
+	}
+	return time.Duration(mrand.Int63n(int64(bound)))
 }
 
 // noncePrefix is drawn once per process so that two replicas admitting in the
