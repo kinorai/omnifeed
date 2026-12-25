@@ -284,3 +284,19 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+
+  # Scan the image just released. The release above is published with
+  # GITHUB_TOKEN, which starts no `release` run of security.yml, so the scan
+  # is called from here.
+  # https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
+  security:
+    name: Release image scan
+    needs: [versioning, release]
+    permissions:
+      security-events: write  # upload the SARIF
+      actions: read
+      contents: read
+    uses: ./.github/workflows/security.yml
+    with:
+      image-tag: ${{ needs.versioning.outputs.tag }}
+    secrets: inherit

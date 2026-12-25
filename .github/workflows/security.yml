@@ -9,6 +9,17 @@ on:
     types: [published]
   schedule:
     - cron: '0 0 * * 0'  # weekly, Sunday 00:00 UTC
+  # The CI release job publishes the GitHub Release with GITHUB_TOKEN, and
+  # events made with GITHUB_TOKEN start no workflow run, so `release` above
+  # only fires for a release published by hand. ci.yml calls this workflow
+  # after each release instead, with the new tag: only the image scan runs.
+  # https://docs.github.com/en/actions/concepts/security/github_token#when-github_token-triggers-workflow-runs
+  workflow_call:
+    inputs:
+      image-tag:
+        description: "Image tag to scan, e.g. v0.45.1 (the release just published)"
+        required: true
+        type: string
 
 env:
   GO_VERSION: '1.27.5'
@@ -17,7 +28,8 @@ jobs:
   govulncheck:
     name: Go Vulnerability Check
     runs-on: ubuntu-latest
-    if: github.actor != 'dependabot[bot]'
+    # Not when called from a release: CI already ran it on the same commit.
+    if: github.actor != 'dependabot[bot]' && !inputs.image-tag
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +49,7 @@ jobs:
   codeql:
     name: CodeQL Analysis
     runs-on: ubuntu-latest
+    if: ${{ !inputs.image-tag }}
     permissions:
       security-events: write
       actions: read
@@ -63,7 +76,7 @@ jobs:
   trivy-fs:
     name: Trivy Filesystem Scan
     runs-on: ubuntu-latest
-    if: github.actor != 'dependabot[bot]'
+    if: github.actor != 'dependabot[bot]' && !inputs.image-tag
     permissions:
       security-events: write
       actions: read
@@ -86,13 +99,16 @@ jobs:
           sarif_file: 'trivy-fs-results.sarif'
           wait-for-processing: true
 
-  # Trivy image scan only runs on release publication or the weekly schedule
-  # — there's no image to scan until the first release ships, and the
-  # weekly run catches new CVEs on published images.
+  # Trivy image scan only runs on a release (ci.yml's call, or a release
+  # published by hand) or the weekly schedule — there's no image to scan until
+  # the first release ships, and the weekly run catches new CVEs on published
+  # images. A call scans the tag it names; the other events scan :latest.
   trivy-image:
     name: Trivy Image Scan
     runs-on: ubuntu-latest
-    if: github.event_name == 'release' || github.event_name == 'schedule'
+    if: inputs.image-tag || github.event_name == 'release' || github.event_name == 'schedule'
+    env:
+      IMAGE: kinorai/omnifeed:${{ inputs.image-tag || 'latest' }}
     permissions:
       security-events: write
       actions: read
@@ -106,11 +122,11 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Pull image
-        run: docker pull kinorai/omnifeed:latest
+        run: docker pull "$IMAGE"
       - name: Run Trivy image scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: kinorai/omnifeed:latest
+          image-ref: ${{ env.IMAGE }}
           format: 'sarif'
           output: 'trivy-image-results.sarif'
           severity: 'CRITICAL,HIGH'
@@ -128,6 +144,6 @@ jobs:
         uses: docker/scout-action@b265cd48f8a1451d2680815b3e8dc4ed65ee16e7 # v1.30.0
         with:
           command: quickview,cves,recommendations
-          image: kinorai/omnifeed:latest
+          image: ${{ env.IMAGE }}
           dockerhub-user: ${{ secrets.DOCKERHUB_USERNAME }}
           dockerhub-password: ${{ secrets.DOCKERHUB_TOKEN }}
