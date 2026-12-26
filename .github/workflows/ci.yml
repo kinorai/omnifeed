@@ -41,10 +41,26 @@ jobs:
         with:
           fetch-depth: 0
 
+      # setup-go's own cache is keyed on go.sum alone and saved once per key,
+      # so the build cache froze at the first run of each go.sum and every run
+      # recompiled the module. setup-go's maintainers point to actions/cache
+      # for a rolling key (actions/setup-go#596): restore the newest cache of
+      # this job, and save a new one from each push to main.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
+          cache: false
+
+      - name: Restore the Go caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-lint-${{ runner.os }}-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-lint-${{ runner.os }}-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ hashFiles('go.sum') }}-
+            go-lint-${{ runner.os }}-${{ runner.arch }}-${{ env.GO_VERSION }}-
 
       # All lint checks delegate to Makefile targets so this job stays
       # in lockstep with the pre-commit hooks. To change a check, edit
@@ -85,6 +101,15 @@ jobs:
           version: v2.19.0 # same as install-tools in the Makefile
           args: check
 
+      - name: Save the Go caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-lint-${{ runner.os }}-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+
   test:
     name: Test
     runs-on: ubuntu-latest
@@ -97,16 +122,36 @@ jobs:
       (github.event.pull_request.head.ref != 'develop' && github.event.pull_request.head.ref != 'main')
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The same rolling cache as the lint job, under its own key: the -race
+      # and coverage builds share nothing with go vet's.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
+          cache: false
+      - name: Restore the Go caches
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-test-${{ runner.os }}-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ hashFiles('go.sum') }}-
+            go-test-${{ runner.os }}-${{ runner.arch }}-${{ env.GO_VERSION }}-
       - name: Run tests with race detector and coverage
         run: go test -race -coverprofile=coverage.txt -covermode=atomic ./...
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage
           path: coverage.txt
+      - name: Save the Go caches
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ runner.arch }}-${{ env.GO_VERSION }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
   # On every PR: the SINGLE image build. Multi-arch (amd64+arm64) via the
   # cross-compiling Dockerfile — native Go cross-compile, no QEMU. Pushed as
