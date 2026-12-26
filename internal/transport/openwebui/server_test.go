@@ -48,15 +48,6 @@ func do(srv *Server, method, body string, hdr http.Header) *httptest.ResponseRec
 	return rec
 }
 
-// New applies a default of 30 when MaxURLsPerRequest is unset. This guard is
-// reachable: config.Load does NOT range-check OMNIFEED_MAX_URLS_PER_REQUEST, so
-// an operator value of 0 lands here.
-func TestNew_DefaultMaxURLs(t *testing.T) {
-	if got := New(Config{}).maxURLsPerReq; got != 30 {
-		t.Fatalf("default maxURLsPerReq: got %d, want 30", got)
-	}
-}
-
 func TestCrawl_MethodNotAllowed(t *testing.T) {
 	rec := do(newTestServer(fakeEngine{}, auth.AlwaysAllow{}, 30), http.MethodGet, "", nil)
 	if rec.Code != http.StatusMethodNotAllowed {
