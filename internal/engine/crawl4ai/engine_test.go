@@ -536,17 +536,13 @@ func TestCrawlScrubbed500RejectedNotRetried(t *testing.T) {
 	}
 }
 
-// A configured excluded_selector replaces the default; empty falls back to it.
+// A configured excluded_selector replaces the default (the default itself is
+// checked by TestCrawlRequestChromeDefaults).
 func TestCrawlRequestExcludedSelectorOverride(t *testing.T) {
 	custom := ".ad,.promo"
 	params := crawlParams(t, Config{ExcludedSelector: custom})
 	if got := params["excluded_selector"]; got != custom {
 		t.Errorf("excluded_selector = %#v, want %q", got, custom)
-	}
-
-	params = crawlParams(t, Config{})
-	if got := params["excluded_selector"]; got != DefaultExcludedSelector {
-		t.Errorf("excluded_selector = %#v, want the default when unset", got)
 	}
 }
 

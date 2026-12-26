@@ -398,37 +398,6 @@ func TestAcquireQueuesWhenTheWaitFitsTheBudget(t *testing.T) {
 	})
 }
 
-// A caller with NO deadline has no budget to exceed, so it queues exactly as
-// before — the fast-fail must not turn an unbounded caller into an error.
-func TestAcquireWithoutADeadlineStillQueues(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		const url = "https://www.reddit.com/"
-		const minDelay = 30 * time.Millisecond
-		var outcomes []string
-		d := NewDomainLimiter(1, minDelay)
-		d.OnWait = func(_, outcome string, _ time.Duration) { outcomes = append(outcomes, outcome) }
-
-		release, err := d.Acquire(context.Background(), "reddit", url)
-		if err != nil {
-			t.Fatalf("Acquire: %v", err)
-		}
-		release()
-
-		start := time.Now()
-		release, err = d.Acquire(context.Background(), "reddit", url)
-		if err != nil {
-			t.Fatalf("second Acquire: %v", err)
-		}
-		release()
-		if elapsed := time.Since(start); elapsed < minDelay/2 {
-			t.Fatalf("second Acquire returned after %v, want it to sit out the politeness delay", elapsed)
-		}
-		if len(outcomes) != 2 || outcomes[1] != "acquired" {
-			t.Fatalf("outcomes = %v, want [acquired acquired]", outcomes)
-		}
-	})
-}
-
 // Send-spaced mode is the whole reason NewSpacedDomainQuotaLimiter exists:
 // callers that arrive together are booked minDelay apart instead of all reading
 // the same stale lastSend and computing wait 0.

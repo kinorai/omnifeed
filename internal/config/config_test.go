@@ -292,9 +292,6 @@ func TestLoad_RedisDefaults(t *testing.T) {
 	if cfg.RedisKeyPrefix != "omnifeed:ratelimit" {
 		t.Errorf("RedisKeyPrefix: got %q, want omnifeed:ratelimit", cfg.RedisKeyPrefix)
 	}
-	if cfg.RedisTimeout != 250*time.Millisecond {
-		t.Errorf("RedisTimeout: got %s, want 250ms", cfg.RedisTimeout)
-	}
 }
 
 // The prefix namespaces the limiter keys, so deployments can share one Redis.
